@@ -4,7 +4,8 @@
 
 ## 모델 (`Models/`)
 - `QueryNode`: `Name`, `RelativePath`, `FullPath`, `IsDirectory`, `Children`
-- `AppState`: `LastRootPath`, `LastSourceAddress`, `IsPinned`, `WindowBounds`, `CustomOrder`, `HiddenPaths`
+- `AppState`: `LastRootPath`, `LastSourceAddress`, `IsPinned`, `WindowBounds`, `CustomOrder`, `HiddenPaths`, `Settings`
+- `CopySettings`: `UseSeparatorComments`(true), `CopyOnDoubleClick`(false), `MultiSelect`(true)
 
 ## IQueryTreeService (`Services/Core`)
 - `QueryNode LoadTree(string rootPath)` — rootPath는 로컬/UNC 경로 또는 Git 주소
@@ -14,7 +15,7 @@
 - `event Action TreeChanged`
 
 ## IQueryActionService (`Services/OsGit`)
-- `string BuildCombinedQuery(IEnumerable<string> fullPaths, string rootPath)`
+- `string BuildCombinedQuery(IEnumerable<string> fullPaths, string rootPath, bool withSeparators = true)` — MCP는 항상 구분 주석 사용
 - `void CopyToClipboard(string text)`
 - `Task<(bool Success, string Message)> RevertFileAsync(string fullPath)`
 - `Task<(bool Success, string Message)> SyncGitAsync(string rootPath, bool push = false)`

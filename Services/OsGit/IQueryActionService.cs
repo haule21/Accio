@@ -5,7 +5,7 @@ namespace Accio.Services.OsGit;
 
 public interface IQueryActionService
 {
-    string BuildCombinedQuery(IEnumerable<string> fullPaths, string rootPath);
+    string BuildCombinedQuery(IEnumerable<string> fullPaths, string rootPath, bool withSeparators = true);
 
     void CopyToClipboard(string text);
 

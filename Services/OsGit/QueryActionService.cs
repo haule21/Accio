@@ -21,8 +21,8 @@ public class QueryActionService : IQueryActionService
         _revertService = revertService;
     }
 
-    public string BuildCombinedQuery(IEnumerable<string> fullPaths, string rootPath)
-        => _clipboardService.BuildCombinedQuery(fullPaths, rootPath);
+    public string BuildCombinedQuery(IEnumerable<string> fullPaths, string rootPath, bool withSeparators = true)
+        => _clipboardService.BuildCombinedQuery(fullPaths, rootPath, withSeparators);
 
     public void CopyToClipboard(string text)
         => _clipboardService.CopyToClipboard(text);

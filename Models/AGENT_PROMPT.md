@@ -12,6 +12,7 @@
 - `IsPinned`, `WindowBounds`
 - `CustomOrder` : 부모 상대경로 → 자식 이름 순서
 - `HiddenPaths` : 숨긴 항목 상대경로 (실제 파일은 그대로)
+- `Settings` (`CopySettings`) : ⚙ 설정. `UseSeparatorComments`=true, `CopyOnDoubleClick`=false, `MultiSelect`=true 가 기본. 예전 state.json에 없으면 기본값으로 채워짐
 
 ## 주의
 - 필드를 추가해도 기존 state.json과 호환되게 기본값을 둔다 (System.Text.Json 역직렬화).

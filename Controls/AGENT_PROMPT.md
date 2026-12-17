@@ -11,8 +11,16 @@
 
 ## 동작
 - 폴더/파일 구분: +/− 표시와 선을 끄고(`ShowPlusMinus=false`) 아이콘으로 표시. 폴더는 펼치면 열린 폴더, 접으면 닫힌 폴더 아이콘(`AfterExpand`/`AfterCollapse`).
-- 폴더 클릭 = 펼치기/접기 토글. 더블클릭은 단일 클릭으로 바꿔 처리(`WndProc`)해서 두 번 토글되지 않게 한다.
-- 트리를 다시 읽어도(파일 변경 감지, 🔄) 사용자가 접어 둔 폴더는 접힌 채로 유지(`_collapsedPaths`, 상대경로 기준). 루트가 바뀌면 초기화.
+- 폴더 클릭 = 펼치기/접기 토글. 더블클릭은 단일 클릭 메시지로 바꾸고 시각(`_lastDoubleClickTick`)만 기록 → 두 번째 클릭은 토글하지 않음.
+- 폴더는 기본으로 모두 접힘. 사용자가 펼친 폴더만 기억(`_expandedPaths`, 상대경로)해서 트리를 다시 읽어도 유지. 루트가 바뀌면 초기화. 앱을 다시 켜면 모두 접힘.
+- "📂 모두 펼치기 / 📁 모두 닫기": 빈 공간 메뉴와 항목 메뉴 둘 다 (`ExpandAllFolders`/`CollapseAllFolders`, 끝나면 아이콘 일괄 갱신).
+- 설정(⚙, MainPopupForm이 `AppState.Settings`로 지정):
+  | 속성 | 기본 | 동작 |
+  | --- | --- | --- |
+  | `UseSeparatorComments` | 켜짐 | 여러 파일 복사 시 `-- [경로]` 구분 주석. 끄면 빈 줄 하나로만 구분 |
+  | `CopyOnDoubleClick` | 꺼짐 | 켜면 한 번 클릭은 선택만, 더블클릭해야 복사. 여러 개 선택된 항목을 클릭해도 선택 유지 → 더블클릭으로 전체 복사 |
+  | `MultiSelect` | 켜짐 | 끄면 Ctrl/Shift 무시, 한 개만 선택 |
+- 항상 쓸 수 있는 복사: 항목 메뉴 "📋 복사", Enter, Ctrl+C.
 - 큰 파일 확인: 복사 전 로컬 파일 크기 합이 1 MB(`LargeCopyBytes`) 초과, 또는 읽은 내용이 5,000줄(`LargeCopyLines`)/1 MB 초과면 `ConfirmLargeCopy`로 한 번 더 묻는다. 대화상자는 MainPopupForm이 `ShowOnTop`으로 띄움(고정 상태에서도 앞에 뜨게). 기본 버튼은 "아니요". 취소 시 상태바 "복사 취소됨".
 - 클릭 = 즉시 복사 (`CopyDisabled`가 true면 복사 안 함). Ctrl/Shift 다중 선택 → `IQueryActionService.BuildCombinedQuery`로 주석 구분선과 함께 병합 복사.
 - 선택 표시는 직접 그린다(`DrawMode.OwnerDrawText`, `_selectedNodes`).
