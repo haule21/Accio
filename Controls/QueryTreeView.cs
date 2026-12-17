@@ -80,8 +80,8 @@ public sealed class QueryTreeView : TreeView
         DrawMode = TreeViewDrawMode.OwnerDrawText;
         AllowDrop = true;
         LabelEdit = false;
-        ShowPlusMinus = false;
-        ShowRootLines = false;
+        ShowPlusMinus = true;
+        ShowRootLines = true;
         ShowLines = false;
         ImageList = TreeIcons.Create();
         Indent = ImageList.ImageSize.Width + 4;
@@ -154,7 +154,7 @@ public sealed class QueryTreeView : TreeView
         base.OnHandleCreated(e);
         try
         {
-            SetWindowTheme(Handle, "explorer", null);
+            SetWindowTheme(Handle, string.Empty, string.Empty);
         }
         catch
         {
@@ -167,35 +167,150 @@ public sealed class QueryTreeView : TreeView
         _actionService = actionService;
     }
 
+    private QueryNode? _root;
+    private string _filter = string.Empty;
+
+    public bool IsFiltering => _filter.Length > 0;
+
     public void ReloadTree(QueryNode root, string rootPath)
     {
         if (!string.Equals(_rootPath, rootPath, StringComparison.OrdinalIgnoreCase))
         {
             _expandedPaths.Clear();
         }
-        else
+        else if (!IsFiltering)
         {
             RememberExpanded(Nodes);
         }
 
         _rootPath = rootPath;
-        _selectedNodes.Clear();
+        _root = root;
+        Rebuild();
+    }
 
+    public int ApplyFilter(string? text)
+    {
+        var filter = (text ?? string.Empty).Trim();
+        if (filter == _filter)
+        {
+            return CountFiles(Nodes);
+        }
+
+        if (!IsFiltering)
+        {
+            RememberExpanded(Nodes);
+        }
+
+        _filter = filter;
+        Rebuild();
+        return CountFiles(Nodes);
+    }
+
+    public bool SelectFirstMatch()
+    {
+        var first = FirstFile(Nodes);
+        if (first is null)
+        {
+            return false;
+        }
+
+        SetSingleSelection(first);
+        first.EnsureVisible();
+        Invalidate();
+        return true;
+    }
+
+    private void Rebuild()
+    {
+        _selectedNodes.Clear();
+        if (_root is null)
+        {
+            return;
+        }
+
+        var source = IsFiltering ? FilterNode(_root, _filter) : _root;
         BeginUpdate();
         try
         {
             Nodes.Clear();
-            foreach (var child in root.Children)
+            if (source is not null)
             {
-                Nodes.Add(BuildTreeNode(child));
+                foreach (var child in source.Children)
+                {
+                    Nodes.Add(BuildTreeNode(child));
+                }
             }
-            RestoreExpanded(Nodes);
+
+            if (IsFiltering)
+            {
+                ExpandAll();
+            }
+            else
+            {
+                RestoreExpanded(Nodes);
+            }
             RefreshFolderIcons(Nodes);
         }
         finally
         {
             EndUpdate();
         }
+    }
+
+    internal static QueryNode? FilterNode(QueryNode node, string filter)
+    {
+        if (node.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) && node.RelativePath.Length > 0)
+        {
+            return node;
+        }
+
+        var children = node.Children
+            .Select(child => FilterNode(child, filter))
+            .Where(child => child is not null)
+            .Select(child => child!)
+            .ToList();
+
+        if (children.Count == 0 && node.RelativePath.Length > 0)
+        {
+            return null;
+        }
+
+        return new QueryNode
+        {
+            Name = node.Name,
+            RelativePath = node.RelativePath,
+            FullPath = node.FullPath,
+            IsDirectory = node.IsDirectory,
+            Children = children,
+        };
+    }
+
+    private static int CountFiles(TreeNodeCollection nodes)
+    {
+        var count = 0;
+        foreach (TreeNode node in nodes)
+        {
+            count += GetNode(node).IsDirectory ? CountFiles(node.Nodes) : 1;
+        }
+        return count;
+    }
+
+    private static TreeNode? FirstFile(TreeNodeCollection nodes)
+    {
+        foreach (TreeNode node in nodes)
+        {
+            if (!GetNode(node).IsDirectory)
+            {
+                return node;
+            }
+
+            var inner = FirstFile(node.Nodes);
+            if (inner is not null)
+            {
+                return inner;
+            }
+        }
+        return null;
     }
 
     public void ExpandAllFolders()
@@ -321,6 +436,11 @@ public sealed class QueryTreeView : TreeView
             {
                 SetSingleSelection(e.Node);
             }
+            return;
+        }
+
+        if (HitTest(e.Location).Location == TreeViewHitTestLocations.PlusMinus)
+        {
             return;
         }
 
@@ -594,6 +714,12 @@ public sealed class QueryTreeView : TreeView
 
     private void QueryTreeView_ItemDrag(object? sender, ItemDragEventArgs e)
     {
+        if (IsFiltering)
+        {
+            StatusMessage?.Invoke("검색 중에는 순서를 바꿀 수 없어요");
+            return;
+        }
+
         if (e.Item is TreeNode node)
         {
             _dragSourceNode = node;
