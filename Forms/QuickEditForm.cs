@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Windows.Forms;
 using Accio.Models;
+using Accio.Services.Core;
 
 namespace Accio.Forms;
 
@@ -76,8 +77,9 @@ public sealed class QuickEditForm : Form
     {
         try
         {
-            _encoding = DetectEncoding(_node.FullPath);
-            _editor.Text = File.ReadAllText(_node.FullPath, _encoding);
+            var bytes = File.ReadAllBytes(_node.FullPath);
+            _encoding = TextEncodings.Detect(bytes);
+            _editor.Text = TextEncodings.Decode(bytes, _encoding);
         }
         catch (Exception ex)
         {
@@ -100,10 +102,4 @@ public sealed class QuickEditForm : Form
         }
     }
 
-    private static Encoding DetectEncoding(string fullPath)
-    {
-        using var reader = new StreamReader(fullPath, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        reader.Peek();
-        return reader.CurrentEncoding;
-    }
 }

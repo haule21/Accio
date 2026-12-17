@@ -33,4 +33,22 @@ public class TreeViewTests
         }
         Assert.Equal(TreeIcons.File, TreeIcons.ForFile("noext"));
     }
+
+    [Fact]
+    public void Cp949File_IsDecodedAsKorean()
+    {
+        var bytes = TextEncodings.Korean.GetBytes("select '한글';");
+        Assert.Equal(TextEncodings.Korean.CodePage, TextEncodings.Detect(bytes).CodePage);
+        Assert.Equal("select '한글';", TextEncodings.Decode(bytes));
+    }
+
+    [Fact]
+    public void Utf8Bom_IsKeptAndStripped()
+    {
+        var bytes = new System.Text.UTF8Encoding(true).GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes("가")).ToArray();
+        var encoding = TextEncodings.Detect(bytes);
+        Assert.NotEmpty(encoding.GetPreamble());
+        Assert.Equal("가", TextEncodings.Decode(bytes, encoding));
+        Assert.Empty(TextEncodings.Detect(System.Text.Encoding.UTF8.GetBytes("가")).GetPreamble());
+    }
 }
