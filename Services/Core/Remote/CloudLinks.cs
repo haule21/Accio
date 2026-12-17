@@ -205,6 +205,13 @@ public static class CloudLinks
         {
             try
             {
+                // 네트워크/CD 드라이브는 검사하지 않는다: 끊긴 네트워크 드라이브는 IsReady 확인만으로 수십 초 멈춘다.
+                // (DriveType은 드라이브에 접근하지 않고 바로 알 수 있다. PC용 Google Drive는 로컬 드라이브로 붙는다.)
+                if (drive.DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.Ram))
+                {
+                    continue;
+                }
+
                 if (!drive.IsReady)
                 {
                     continue;

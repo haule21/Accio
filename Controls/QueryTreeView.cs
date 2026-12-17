@@ -250,7 +250,7 @@ public sealed class QueryTreeView : TreeView
             try
             {
                 var address = SourceAddress.Trim();
-                var psi = Directory.Exists(address)
+                var psi = !RemoteSources.IsRemote(address) && CloudLinks.GetKind(address) == CloudLinkKind.None
                     ? new ProcessStartInfo("explorer.exe", $"\"{address}\"")
                     : new ProcessStartInfo(address);
                 psi.UseShellExecute = true;
@@ -263,7 +263,7 @@ public sealed class QueryTreeView : TreeView
             return;
         }
 
-        if (string.IsNullOrEmpty(_rootPath) || !Directory.Exists(_rootPath))
+        if (string.IsNullOrEmpty(_rootPath) || PathProbe.DirectoryExists(_rootPath) != true)
         {
             StatusMessage?.Invoke("폴더가 아직 선택되지 않았습니다");
             return;

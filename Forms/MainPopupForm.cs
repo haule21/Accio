@@ -238,6 +238,24 @@ public sealed class MainPopupForm : Form
         BringToFront();
     }
 
+    /// <summary>새로 실행된 Accio가 이 창을 닫아 달라고 요청할 때 (다른 스레드에서 호출됨).</summary>
+    public void RequestExit()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        if (InvokeRequired)
+        {
+            BeginInvoke(new Action(ExitApplication));
+        }
+        else
+        {
+            ExitApplication();
+        }
+    }
+
     private void ExitApplication()
     {
         _isExiting = true;
@@ -362,7 +380,7 @@ public sealed class MainPopupForm : Form
         using var dialog = new FolderBrowserDialog
         {
             Description = "쿼리 폴더 선택",
-            SelectedPath = Directory.Exists(_rootPath) ? _rootPath : string.Empty,
+            SelectedPath = PathProbe.DirectoryExists(_rootPath) == true ? _rootPath : string.Empty,
         };
 
         if (dialog.ShowDialog(this) == DialogResult.OK)
@@ -435,7 +453,7 @@ public sealed class MainPopupForm : Form
                 }
 
                 var local = CloudLinks.ResolveMicrosoftUrl(address, CloudLinks.DetectSyncedFolders());
-                if (local is not null && Directory.Exists(local))
+                if (local is not null && PathProbe.DirectoryExists(local) == true)
                 {
                     return local;
                 }
