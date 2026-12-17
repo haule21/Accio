@@ -132,7 +132,7 @@ Claude Desktop, Cursor 등 MCP를 지원하는 AI 툴 설정 파일에 아래처
 
 ---
 
-## 🧑‍💻 개발자용 문서
+## 💻 개발자용 문서
 
 작업을 시작할 때는 루트의 [`AGENT_PROMPT.md`](./AGENT_PROMPT.md)를 먼저 읽고, 작업할 폴더의 `AGENT_PROMPT.md` 하나만 보고 진행하면 됩니다.
 
