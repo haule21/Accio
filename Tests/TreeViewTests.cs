@@ -93,4 +93,28 @@ public class TreeViewTests
         var area = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
         Assert.True(Accio.Forms.MainPopupForm.IsVisibleOnAnyScreen(new System.Drawing.Rectangle(area.X + 10, area.Y + 10, 360, 480)));
     }
+
+    [Fact]
+    public void FilterNode_KeepsMatchingFilesWithParentFolders()
+    {
+        Accio.Models.QueryNode N(string rel, bool dir, params Accio.Models.QueryNode[] kids) => new()
+        {
+            Name = rel.Length == 0 ? "root" : rel.Split('/').Last(),
+            RelativePath = rel,
+            IsDirectory = dir,
+            Children = kids.ToList(),
+        };
+        var root = N("", true,
+            N("MSSQL", true, N("MSSQL/조회", true, N("MSSQL/조회/사용자목록.sql", false)), N("MSSQL/락.sql", false)),
+            N("Oracle", true, N("Oracle/공간.sql", false)));
+
+        var hit = QueryTreeView.FilterNode(root, "사용자")!;
+        Assert.Equal("MSSQL", Assert.Single(hit.Children).Name);
+        Assert.Equal("사용자목록.sql", Assert.Single(Assert.Single(hit.Children[0].Children).Children).Name);
+
+        var folder = QueryTreeView.FilterNode(root, "oracle")!;
+        Assert.Equal("공간.sql", Assert.Single(Assert.Single(folder.Children).Children).Name);
+
+        Assert.Empty(QueryTreeView.FilterNode(root, "없는이름")!.Children);
+    }
 }
