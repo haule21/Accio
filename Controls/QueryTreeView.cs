@@ -55,6 +55,9 @@ public sealed class QueryTreeView : TreeView
     /// </summary>
     public event Action? ChangeFolderRequested;
 
+    /// <summary>빈 공간 우클릭 메뉴에서 "Git 저장소 주소로 연결..."을 눌렀을 때 발생.</summary>
+    public event Action? ConnectRepositoryRequested;
+
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     private static extern int SetWindowTheme(IntPtr hWnd, string pszSubAppName, string? pszSubIdList);
 
@@ -96,6 +99,7 @@ public sealed class QueryTreeView : TreeView
         _emptyAreaMenu = new ContextMenuStrip();
         _emptyAreaMenu.Items.Add("탐색기에서 열기", null, (_, _) => OpenRootInExplorer());
         _emptyAreaMenu.Items.Add("다른 폴더 선택...", null, (_, _) => ChangeFolderRequested?.Invoke());
+        _emptyAreaMenu.Items.Add("Git 저장소 주소로 연결...", null, (_, _) => ConnectRepositoryRequested?.Invoke());
 
         // 기본 ContextMenuStrip은 지정하지 않고, MouseUp에서 클릭 위치에 따라 두 메뉴 중 하나를 직접 띄운다.
 

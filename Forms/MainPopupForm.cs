@@ -23,6 +23,7 @@ public sealed class MainPopupForm : Form
 
     private readonly NotifyIcon _notifyIcon;
     private readonly ContextMenuStrip _trayMenu;
+    private readonly ContextMenuStrip _folderMenu;
 
     private readonly Panel _headerPanel;
     private readonly Button _pinButton;
@@ -90,13 +91,16 @@ public sealed class MainPopupForm : Form
         _closeButton = new Button { Text = "✕", Width = 32, Dock = DockStyle.Right };
 
         _pinButton.Click += PinButton_Click;
+        _folderMenu = new ContextMenuStrip();
+        _folderMenu.Items.Add("📂 로컬 폴더 선택...", null, (_, _) => SelectLocalFolder());
+        _folderMenu.Items.Add("🌐 Git 저장소 주소로 연결...", null, (_, _) => ConnectRepository());
         _folderButton.Click += FolderButton_Click;
         _gitSyncButton.Click += GitSyncButton_Click;
         _copyLockButton.Click += CopyLockButton_Click;
         _closeButton.Click += (_, _) => HideToTray();
 
         _toolTip.SetToolTip(_pinButton, "창을 항상 다른 창 위에 고정합니다 (다시 누르면 해제)");
-        _toolTip.SetToolTip(_folderButton, "쿼리를 불러올 루트 폴더를 선택합니다");
+        _toolTip.SetToolTip(_folderButton, "쿼리를 불러올 폴더를 선택하거나 Git 저장소 주소로 연결합니다");
         _toolTip.SetToolTip(_gitSyncButton, "git pull로 현재 폴더를 원격 저장소의 최신 상태와 동기화합니다");
         _toolTip.SetToolTip(_closeButton, "창을 닫지 않고 트레이로 숨깁니다 (트레이 아이콘을 더블클릭하면 다시 열림)");
 
@@ -126,7 +130,8 @@ public sealed class MainPopupForm : Form
         _treeView.Initialize(_treeService, _actionService);
         _treeView.StatusMessage += OnTreeStatusMessage;
         _treeView.QuickEditRequested += OnQuickEditRequested;
-        _treeView.ChangeFolderRequested += () => FolderButton_Click(this, EventArgs.Empty);
+        _treeView.ChangeFolderRequested += SelectLocalFolder;
+        _treeView.ConnectRepositoryRequested += ConnectRepository;
 
         Controls.Add(_treeView);
         Controls.Add(_statusLabel);
@@ -322,6 +327,11 @@ public sealed class MainPopupForm : Form
 
     private void FolderButton_Click(object? sender, EventArgs e)
     {
+        _folderMenu.Show(_folderButton, new Point(0, _folderButton.Height));
+    }
+
+    private void SelectLocalFolder()
+    {
         using var dialog = new FolderBrowserDialog
         {
             Description = "쿼리 루트 폴더 선택",
@@ -333,6 +343,47 @@ public sealed class MainPopupForm : Form
             _rootPath = dialog.SelectedPath;
             SaveCurrentState();
             ReloadTree();
+        }
+    }
+
+    private async void ConnectRepository()
+    {
+        var state = _treeService.LoadState();
+        using var form = new RepositoryUrlForm(state.LastRepositoryUrl);
+        if (form.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        var url = form.RepositoryUrl;
+        _folderButton.Enabled = false;
+        _gitSyncButton.Enabled = false;
+        var previousCursor = Cursor;
+        Cursor = Cursors.WaitCursor;
+        _statusLabel.Text = "⏳ 저장소를 받아오는 중...";
+        try
+        {
+            var (success, message, rootPath) = await _actionService.ConnectRepositoryAsync(url);
+            if (!success || rootPath is null)
+            {
+                MessageBox.Show(this, message, "Git 저장소 연결 실패", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                _statusLabel.Text = string.Empty;
+                return;
+            }
+
+            _rootPath = rootPath;
+            SaveCurrentState();
+            var saved = _treeService.LoadState();
+            saved.LastRepositoryUrl = url;
+            _treeService.SaveState(saved);
+            ReloadTree();
+            ShowStatus("✅ " + message);
+        }
+        finally
+        {
+            Cursor = previousCursor;
+            _folderButton.Enabled = true;
+            _gitSyncButton.Enabled = true;
         }
     }
 
@@ -416,6 +467,7 @@ public sealed class MainPopupForm : Form
         if (disposing)
         {
             _treeService.TreeChanged -= OnTreeChanged;
+            _folderMenu.Dispose();
             _notifyIcon.Dispose();
             _statusClearTimer.Dispose();
             _statusFlashTimer.Dispose();

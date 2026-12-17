@@ -28,4 +28,10 @@ public interface IQueryActionService
     /// Git 저장소를 동기화(pull, 옵션에 따라 push)한다.
     /// </summary>
     Task<(bool Success, string Message)> SyncGitAsync(string rootPath, bool push = false);
+
+    /// <summary>
+    /// Git 저장소 주소(브랜치/하위 폴더가 포함된 웹 주소도 가능)를 받아
+    /// %LocalAppData%\Accio\repos 아래에 clone(이미 있으면 pull)하고, 쿼리 루트로 쓸 로컬 경로를 돌려준다.
+    /// </summary>
+    Task<(bool Success, string Message, string? RootPath)> ConnectRepositoryAsync(string repositoryUrl);
 }
