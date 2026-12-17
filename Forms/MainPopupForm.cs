@@ -7,6 +7,7 @@ using System.Windows.Forms;
 using Accio.Controls;
 using Accio.Models;
 using Accio.Services.Core;
+using Accio.Services.Core.Auth;
 using Accio.Services.OsGit;
 
 namespace Accio.Forms;
@@ -95,15 +96,23 @@ public sealed class MainPopupForm : Form
         _pinButton.Click += PinButton_Click;
         _folderMenu = new ContextMenuStrip();
         _folderMenu.Items.Add("📂 로컬 폴더 선택...", null, (_, _) => SelectLocalFolder());
-        _folderMenu.Items.Add("🌐 경로 또는 Git 주소 입력...", null, (_, _) => ConnectSource());
+        _folderMenu.Items.Add("🌐 경로 / Git / 클라우드 드라이브 주소 입력...", null, (_, _) => ConnectSource());
+        _folderMenu.Items.Add(new ToolStripSeparator());
+        _folderMenu.Items.Add("🔑 계정 연결 (Google Drive / OneDrive·SharePoint·Teams)...", null, (_, _) => ShowAccounts());
         _folderButton.Click += FolderButton_Click;
         _gitSyncButton.Click += GitSyncButton_Click;
         _copyLockButton.Click += CopyLockButton_Click;
         _closeButton.Click += (_, _) => HideToTray();
 
         _toolTip.SetToolTip(_pinButton, "창을 항상 다른 창 위에 고정합니다 (다시 누르면 해제)");
-        _toolTip.SetToolTip(_folderButton, "쿼리를 불러올 폴더를 선택하거나, 드라이브 경로 / Git 저장소 주소를 입력합니다");
+        _toolTip.SetToolTip(_folderButton, "쿼리를 불러올 폴더를 선택하거나, 드라이브 경로 / Git / 클라우드 드라이브 주소를 입력합니다");
         _toolTip.SetToolTip(_closeButton, "창을 닫지 않고 트레이로 숨깁니다 (트레이 아이콘을 더블클릭하면 다시 열림)");
+
+        // 비활성화된 버튼은 회색으로 덮어 한눈에 구분되게 한다.
+        foreach (var b in new[] { _pinButton, _folderButton, _gitSyncButton, _copyLockButton })
+        {
+            ApplyDisabledLook(b);
+        }
 
         // Dock.Left 컨트롤은 추가 역순으로 배치되므로 순서에 유의
         _headerPanel.Controls.Add(_closeButton);
@@ -170,6 +179,7 @@ public sealed class MainPopupForm : Form
         _notifyIcon.DoubleClick += (_, _) => RestoreFromTray();
 
         _treeService.TreeChanged += OnTreeChanged;
+        CloudAuth.InteractiveLoginStarting += OnInteractiveLoginStarting;
 
         Load += MainPopupForm_Load;
         FormClosing += MainPopupForm_FormClosing;
@@ -385,7 +395,7 @@ public sealed class MainPopupForm : Form
     {
         var remote = QueryContent.IsRemote(_rootPath);
         _gitSyncButton.Enabled = remote;
-        _toolTip.SetToolTip(_gitSyncButton, remote ? "원격 Git 저장소에서 폴더 구조와 내용을 다시 읽어옵니다" : string.Empty);
+        _toolTip.SetToolTip(_gitSyncButton, remote ? "원격(Git 저장소 / 클라우드 드라이브)에서 폴더 구조와 내용을 다시 읽어옵니다" : string.Empty);
     }
 
     private async void GitSyncButton_Click(object? sender, EventArgs e)
@@ -398,10 +408,10 @@ public sealed class MainPopupForm : Form
         _gitSyncButton.Enabled = false;
         try
         {
-            RemoteRepositoryClient.ClearCache();
+            RemoteSources.ClearCache();
             if (await ReloadTreeAsync(showErrorDialog: false))
             {
-                ShowStatus("🔄 원격 저장소에서 다시 읽어왔습니다");
+                ShowStatus("🔄 원격에서 다시 읽어왔습니다");
             }
         }
         finally
@@ -426,7 +436,7 @@ public sealed class MainPopupForm : Form
         if (remote)
         {
             Cursor = Cursors.WaitCursor;
-            _statusLabel.Text = "⏳ 원격 저장소에서 폴더 구조를 읽는 중...";
+            _statusLabel.Text = "⏳ 원격에서 폴더 구조를 읽는 중...";
         }
 
         try
@@ -443,6 +453,17 @@ public sealed class MainPopupForm : Form
                 ShowStatus($"✅ {root.Name} 불러옴 (원격, 읽기 전용)");
             }
             return true;
+        }
+        catch (AuthNotConfiguredException ex) when (showErrorDialog)
+        {
+            _statusLabel.Text = string.Empty;
+            var answer = MessageBox.Show(this, ex.Message + "\n\n지금 계정 연결 화면을 열까요?", "계정 연결 필요",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (answer == DialogResult.Yes && ShowAccounts() && string.Equals(rootPath, _rootPath, StringComparison.Ordinal))
+            {
+                return await ReloadTreeAsync(showErrorDialog: true);
+            }
+            return false;
         }
         catch (Exception ex)
         {
@@ -464,6 +485,45 @@ public sealed class MainPopupForm : Form
                 Cursor = previousCursor;
             }
         }
+    }
+
+    /// <summary>🔑 계정 연결 화면. 저장 후 닫으면 true.</summary>
+    private bool ShowAccounts()
+    {
+        using var form = new AccountsForm();
+        return form.ShowDialog(this) == DialogResult.OK;
+    }
+
+    private void OnInteractiveLoginStarting(string providerName)
+    {
+        if (InvokeRequired)
+        {
+            BeginInvoke(new Action(() => OnInteractiveLoginStarting(providerName)));
+            return;
+        }
+
+        _statusClearTimer.Stop();
+        _statusLabel.Text = $"🔑 브라우저에서 {providerName} 로그인을 완료해 주세요...";
+    }
+
+    /// <summary>
+    /// 비활성화 상태일 때 버튼 위를 반투명 회색으로 덮고 회색 테두리를 그려, 눌리지 않는 버튼임이 확실히 보이게 한다.
+    /// </summary>
+    private static void ApplyDisabledLook(Button button)
+    {
+        button.EnabledChanged += (_, _) => button.Invalidate();
+        button.Paint += (_, e) =>
+        {
+            if (button.Enabled)
+            {
+                return;
+            }
+
+            using var overlay = new SolidBrush(Color.FromArgb(215, 160, 160, 160));
+            e.Graphics.FillRectangle(overlay, button.ClientRectangle);
+            using var border = new Pen(Color.FromArgb(120, 120, 120));
+            e.Graphics.DrawRectangle(border, 0, 0, button.Width - 1, button.Height - 1);
+        };
     }
 
     private void OnTreeChanged()
@@ -516,6 +576,7 @@ public sealed class MainPopupForm : Form
         if (disposing)
         {
             _treeService.TreeChanged -= OnTreeChanged;
+            CloudAuth.InteractiveLoginStarting -= OnInteractiveLoginStarting;
             _folderMenu.Dispose();
             _notifyIcon.Dispose();
             _statusClearTimer.Dispose();

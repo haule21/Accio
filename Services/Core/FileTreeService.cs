@@ -36,7 +36,7 @@ public class FileTreeService : IQueryTreeService, IDisposable
 
     public QueryNode LoadTree(string rootPath)
     {
-        if (RepositorySource.IsRemote(rootPath))
+        if (RemoteSources.IsRemote(rootPath))
         {
             return LoadRemoteTree(rootPath);
         }
@@ -146,36 +146,28 @@ public class FileTreeService : IQueryTreeService, IDisposable
     }
 
     /// <summary>
-    /// 원격 Git 저장소(GitHub/GitLab) 주소의 폴더 구조를 clone 없이 API로 읽어 트리를 만든다.
-    /// 노드의 FullPath는 해당 파일/폴더의 웹 주소이며, 내용은 <see cref="QueryContent"/>가 필요할 때 받아온다.
+    /// 원격 주소(Git 저장소, Google Drive, OneDrive/SharePoint/Teams)의 폴더 구조를 내려받지 않고
+    /// API로 읽어 트리를 만든다. 노드의 FullPath는 원격 항목 주소이며, 내용은 <see cref="QueryContent"/>가 필요할 때 받아온다.
     /// </summary>
     private QueryNode LoadRemoteTree(string rootUrl)
     {
-        var source = RepositorySource.TryParse(rootUrl)
-                     ?? throw new InvalidOperationException($"저장소 주소를 해석할 수 없습니다: {rootUrl}");
-
         // 원격 주소에는 파일 감시가 없다 (🔄 버튼으로 다시 읽음).
         _watcher?.Dispose();
         _watcher = null;
         _watchedRootPath = null;
 
-        var (branch, entries) = RemoteRepositoryClient.ListTree(source);
-        var prefix = string.IsNullOrEmpty(source.SubPath) ? string.Empty : source.SubPath + "/";
-        if (prefix.Length > 0 && !entries.Any(e => e.IsDirectory && e.Path == source.SubPath))
-        {
-            throw new InvalidOperationException($"저장소({branch} 브랜치)에 '{source.SubPath}' 폴더가 없습니다.");
-        }
-
+        var tree = RemoteSources.ListTree(rootUrl);
         var state = _stateManager.LoadState();
         var rootNode = new QueryNode
         {
-            Name = source.SubPath?.Split('/').Last() ?? source.RepositoryName,
+            Name = tree.RootName,
             RelativePath = string.Empty,
             FullPath = rootUrl,
             IsDirectory = true,
         };
 
         var nodes = new Dictionary<string, QueryNode>(StringComparer.Ordinal) { [string.Empty] = rootNode };
+        var urls = tree.Entries.ToDictionary(e => e.RelativePath, e => e.FullPath, StringComparer.Ordinal);
 
         QueryNode? EnsureNode(string relPath, bool isDirectory)
         {
@@ -188,11 +180,7 @@ public class FileTreeService : IQueryTreeService, IDisposable
             var parentRel = slash < 0 ? string.Empty : relPath[..slash];
             var name = slash < 0 ? relPath : relPath[(slash + 1)..];
 
-            if (isDirectory && IsHiddenFolderName(name))
-            {
-                return null;
-            }
-            if (state.HiddenPaths.Contains(relPath))
+            if ((isDirectory && IsHiddenFolderName(name)) || state.HiddenPaths.Contains(relPath))
             {
                 return null;
             }
@@ -207,7 +195,7 @@ public class FileTreeService : IQueryTreeService, IDisposable
             {
                 Name = name,
                 RelativePath = relPath,
-                FullPath = source.BuildWebUrl(branch, prefix + relPath),
+                FullPath = urls.TryGetValue(relPath, out var url) ? url : rootUrl,
                 IsDirectory = isDirectory,
             };
             parent.Children.Add(node);
@@ -215,26 +203,15 @@ public class FileTreeService : IQueryTreeService, IDisposable
             return node;
         }
 
-        foreach (var entry in entries)
+        foreach (var entry in tree.Entries)
         {
-            if (prefix.Length > 0 && !entry.Path.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var relPath = entry.Path[prefix.Length..];
-            if (relPath.Length == 0)
-            {
-                continue;
-            }
-
             if (!entry.IsDirectory
-                && !AllowedExtensions.Contains(Path.GetExtension(relPath), StringComparer.OrdinalIgnoreCase))
+                && !AllowedExtensions.Contains(Path.GetExtension(entry.RelativePath), StringComparer.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            EnsureNode(relPath, entry.IsDirectory);
+            EnsureNode(entry.RelativePath, entry.IsDirectory);
         }
 
         SortRecursively(rootNode, state);

@@ -55,7 +55,7 @@ public sealed class QueryTreeView : TreeView
     /// </summary>
     public event Action? ChangeFolderRequested;
 
-    /// <summary>빈 공간 우클릭 메뉴에서 "경로 또는 Git 주소 입력..."을 눌렀을 때 발생.</summary>
+    /// <summary>빈 공간 우클릭 메뉴에서 "경로 / Git / 클라우드 드라이브 주소 입력..."을 눌렀을 때 발생.</summary>
     public event Action? ConnectRepositoryRequested;
 
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
@@ -107,7 +107,7 @@ public sealed class QueryTreeView : TreeView
         var openRootItem = new ToolStripMenuItem("탐색기에서 열기", null, (_, _) => OpenRootInExplorer());
         _emptyAreaMenu.Items.Add(openRootItem);
         _emptyAreaMenu.Items.Add("다른 폴더 선택...", null, (_, _) => ChangeFolderRequested?.Invoke());
-        _emptyAreaMenu.Items.Add("경로 또는 Git 주소 입력...", null, (_, _) => ConnectRepositoryRequested?.Invoke());
+        _emptyAreaMenu.Items.Add("경로 / Git / 클라우드 드라이브 주소 입력...", null, (_, _) => ConnectRepositoryRequested?.Invoke());
         _emptyAreaMenu.Opening += (_, _) =>
             openRootItem.Text = QueryContent.IsRemote(_rootPath) ? "브라우저에서 열기" : "탐색기에서 열기";
 

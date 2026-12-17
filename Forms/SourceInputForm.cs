@@ -19,52 +19,55 @@ public sealed class SourceInputForm : Form
 
     public SourceInputForm(string? initial)
     {
-        Text = "경로 또는 Git 주소로 연결";
+        Text = "경로 / Git / 클라우드 드라이브 주소로 연결";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(500, 160);
+        ClientSize = new Size(520, 200);
 
         var label = new Label
         {
-            Text = "드라이브/네트워크 경로 또는 Git 저장소 주소를 입력하세요.\n" +
+            Text = "드라이브/네트워크 경로, Git 저장소 주소, 또는 클라우드 드라이브 폴더 링크를 입력하세요.\n" +
                    "예) D:\\Queries   \\\\server\\share\\queries\n" +
-                   "     https://github.com/haule21/Accio/tree/main/Samples/QueryRoot",
+                   "     https://github.com/haule21/Accio/tree/main/Samples/QueryRoot\n" +
+                   "     https://drive.google.com/drive/folders/...   https://회사.sharepoint.com/:f:/s/팀/...",
             Location = new Point(12, 10),
-            Size = new Size(476, 52),
+            Size = new Size(496, 70),
         };
 
         _input = new TextBox
         {
-            Location = new Point(12, 66),
-            Width = 476,
+            Location = new Point(12, 86),
+            Width = 496,
             Text = initial ?? string.Empty,
         };
 
         var hint = new Label
         {
-            Text = "Git 주소는 내려받지(clone) 않고 폴더 구조를 바로 읽어옵니다. (GitHub / GitLab, 읽기 전용)",
-            Location = new Point(12, 94),
-            Size = new Size(476, 18),
+            Text = "원격 주소는 내려받지 않고 폴더 구조를 바로 읽어옵니다 (읽기 전용).\n" +
+                   "Google Drive / OneDrive·SharePoint·Teams 링크는 처음에 브라우저 로그인이 뜹니다.",
+            Location = new Point(12, 114),
+            Size = new Size(496, 34),
             ForeColor = SystemColors.GrayText,
         };
 
-        var ok = new Button { Text = "연결", DialogResult = DialogResult.OK, Location = new Point(332, 122), Width = 75 };
-        var cancel = new Button { Text = "취소", DialogResult = DialogResult.Cancel, Location = new Point(413, 122), Width = 75 };
+        var ok = new Button { Text = "연결", DialogResult = DialogResult.OK, Location = new Point(352, 162), Width = 75 };
+        var cancel = new Button { Text = "취소", DialogResult = DialogResult.Cancel, Location = new Point(433, 162), Width = 75 };
 
         ok.Click += (_, _) =>
         {
             var value = Source;
-            bool valid = RepositorySource.IsRemote(value)
-                ? RepositorySource.TryParse(value) is not null
+            bool remote = RemoteSources.IsRemote(value);
+            bool valid = remote
+                ? RemoteSources.FindProvider(value) is not null
                 : value.Length > 0 && Directory.Exists(value);
             if (!valid)
             {
                 MessageBox.Show(this,
-                    RepositorySource.IsRemote(value)
-                        ? "Git 저장소 주소 형식이 올바르지 않습니다.\n예) https://github.com/owner/repo"
+                    remote
+                        ? "지원하지 않는 주소 형식입니다.\n예) https://github.com/owner/repo, Google Drive / SharePoint 폴더 링크"
                         : "폴더를 찾을 수 없습니다. 경로를 확인해 주세요.",
                     Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 DialogResult = DialogResult.None;
