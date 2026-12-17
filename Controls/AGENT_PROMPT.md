@@ -2,8 +2,12 @@
 
 ## 파일
 - `QueryTreeView.cs` : `TreeView` 상속. 노드 Tag에 `QueryNode`를 담는다.
+- `TreeIcons.cs` : 트리 아이콘 목록. Windows 기본 아이콘(`SHGetStockIconInfo`: 폴더/열린 폴더/문서)을 쓰고, 못 얻으면 직접 그린 아이콘으로 대체.
 
 ## 동작
+- 폴더/파일 구분: +/− 표시와 선을 끄고(`ShowPlusMinus=false`) 아이콘으로 표시. 폴더는 펼치면 열린 폴더, 접으면 닫힌 폴더 아이콘(`AfterExpand`/`AfterCollapse`).
+- 폴더 클릭 = 펼치기/접기 토글. 더블클릭은 단일 클릭으로 바꿔 처리(`WndProc`)해서 두 번 토글되지 않게 한다.
+- 트리를 다시 읽어도(파일 변경 감지, 🔄) 사용자가 접어 둔 폴더는 접힌 채로 유지(`_collapsedPaths`, 상대경로 기준). 루트가 바뀌면 초기화.
 - 클릭 = 즉시 복사 (`CopyDisabled`가 true면 복사 안 함). Ctrl/Shift 다중 선택 → `IQueryActionService.BuildCombinedQuery`로 주석 구분선과 함께 병합 복사.
 - 선택 표시는 직접 그린다(`DrawMode.OwnerDrawText`, `_selectedNodes`).
 - 드래그 앤 드롭: 같은 부모 안에서만 순서 변경 → `SaveCustomOrder(부모 상대경로, 이름 목록)`. 다른 폴더로 이동은 지원하지 않음.

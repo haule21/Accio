@@ -52,6 +52,14 @@ public sealed class QueryTreeView : TreeView
         DrawMode = TreeViewDrawMode.OwnerDrawText;
         AllowDrop = true;
         LabelEdit = false;
+        ShowPlusMinus = false;
+        ShowRootLines = false;
+        ShowLines = false;
+        ImageList = TreeIcons.Create();
+        Indent = ImageList.ImageSize.Width + 4;
+        ItemHeight = Math.Max(ItemHeight, ImageList.ImageSize.Height + 4);
+        AfterExpand += (_, e) => SetFolderIcon(e.Node, expanded: true);
+        AfterCollapse += (_, e) => SetFolderIcon(e.Node, expanded: false);
 
         _quickEditMenuItem = new ToolStripMenuItem("간편 수정", null, OnQuickEditClicked);
         _revertMenuItem = new ToolStripMenuItem("기본으로 되돌리기", null, OnRevertClicked);
@@ -122,6 +130,15 @@ public sealed class QueryTreeView : TreeView
 
     public void ReloadTree(QueryNode root, string rootPath)
     {
+        if (!string.Equals(_rootPath, rootPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _collapsedPaths.Clear();
+        }
+        else
+        {
+            RememberCollapsed(Nodes);
+        }
+
         _rootPath = rootPath;
         _selectedNodes.Clear();
 
@@ -134,6 +151,7 @@ public sealed class QueryTreeView : TreeView
                 Nodes.Add(BuildTreeNode(child));
             }
             ExpandAll();
+            RestoreCollapsed(Nodes);
         }
         finally
         {
@@ -141,14 +159,79 @@ public sealed class QueryTreeView : TreeView
         }
     }
 
+    private readonly HashSet<string> _collapsedPaths = new(StringComparer.Ordinal);
+
+    private void RememberCollapsed(TreeNodeCollection nodes)
+    {
+        foreach (TreeNode node in nodes)
+        {
+            var queryNode = GetNode(node);
+            if (!queryNode.IsDirectory)
+            {
+                continue;
+            }
+
+            if (node.IsExpanded)
+            {
+                _collapsedPaths.Remove(queryNode.RelativePath);
+            }
+            else
+            {
+                _collapsedPaths.Add(queryNode.RelativePath);
+            }
+            RememberCollapsed(node.Nodes);
+        }
+    }
+
+    private void RestoreCollapsed(TreeNodeCollection nodes)
+    {
+        foreach (TreeNode node in nodes)
+        {
+            var queryNode = GetNode(node);
+            if (!queryNode.IsDirectory)
+            {
+                continue;
+            }
+
+            RestoreCollapsed(node.Nodes);
+            if (_collapsedPaths.Contains(queryNode.RelativePath))
+            {
+                node.Collapse(ignoreChildren: true);
+            }
+        }
+    }
+
     private static TreeNode BuildTreeNode(QueryNode queryNode)
     {
-        var node = new TreeNode(queryNode.Name) { Tag = queryNode };
+        var icon = queryNode.IsDirectory ? TreeIcons.FolderClosed : TreeIcons.File;
+        var node = new TreeNode(queryNode.Name) { Tag = queryNode, ImageKey = icon, SelectedImageKey = icon };
         foreach (var child in queryNode.Children)
         {
             node.Nodes.Add(BuildTreeNode(child));
         }
         return node;
+    }
+
+    private static void SetFolderIcon(TreeNode? node, bool expanded)
+    {
+        if (node?.Tag is QueryNode { IsDirectory: true })
+        {
+            var icon = expanded ? TreeIcons.FolderOpen : TreeIcons.FolderClosed;
+            node.ImageKey = icon;
+            node.SelectedImageKey = icon;
+        }
+    }
+
+    private const int WmLButtonDblClk = 0x0203;
+    private const int WmLButtonDown = 0x0201;
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WmLButtonDblClk)
+        {
+            m.Msg = WmLButtonDown;
+        }
+        base.WndProc(ref m);
     }
 
     private static QueryNode GetNode(TreeNode treeNode) => (QueryNode)treeNode.Tag!;
@@ -178,6 +261,10 @@ public sealed class QueryTreeView : TreeView
         else
         {
             SetSingleSelection(e.Node);
+            if (GetNode(e.Node).IsDirectory)
+            {
+                e.Node.Toggle();
+            }
         }
 
         Invalidate();
