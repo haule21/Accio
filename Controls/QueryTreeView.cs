@@ -42,6 +42,12 @@ public sealed class QueryTreeView : TreeView
 
     public string? SourceAddress { get; set; }
 
+    public Func<string, bool>? ConfirmLargeCopy { get; set; }
+
+    public const long LargeCopyBytes = 1024 * 1024;
+
+    public const int LargeCopyLines = 5000;
+
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     private static extern int SetWindowTheme(IntPtr hWnd, string pszSubAppName, string? pszSubIdList);
 
@@ -203,7 +209,7 @@ public sealed class QueryTreeView : TreeView
 
     private static TreeNode BuildTreeNode(QueryNode queryNode)
     {
-        var icon = queryNode.IsDirectory ? TreeIcons.FolderClosed : TreeIcons.File;
+        var icon = queryNode.IsDirectory ? TreeIcons.FolderClosed : TreeIcons.ForFile(queryNode.Name);
         var node = new TreeNode(queryNode.Name) { Tag = queryNode, ImageKey = icon, SelectedImageKey = icon };
         foreach (var child in queryNode.Children)
         {
@@ -385,6 +391,17 @@ public sealed class QueryTreeView : TreeView
             return;
         }
 
+        var knownBytes = LocalSize(fullPaths);
+        var confirmed = false;
+        if (knownBytes > LargeCopyBytes)
+        {
+            if (!AskLargeCopy($"선택한 파일이 커요 ({FormatSize(knownBytes)}).\n복사하는 동안 잠시 멈출 수 있어요.\n\n그래도 복사할까요?"))
+            {
+                return;
+            }
+            confirmed = true;
+        }
+
         string combined;
         try
         {
@@ -394,6 +411,17 @@ public sealed class QueryTreeView : TreeView
         {
             StatusMessage?.Invoke("⚠ 읽기 실패: " + ex.Message);
             return;
+        }
+
+        if (!confirmed)
+        {
+            var lines = CountLines(combined);
+            var bytes = System.Text.Encoding.UTF8.GetByteCount(combined);
+            if ((lines > LargeCopyLines || bytes > LargeCopyBytes)
+                && !AskLargeCopy($"선택한 내용이 길어요 ({lines:N0}줄 · {FormatSize(bytes)}).\n\n그래도 복사할까요?"))
+            {
+                return;
+            }
         }
 
         _actionService.CopyToClipboard(combined);
@@ -410,6 +438,60 @@ public sealed class QueryTreeView : TreeView
         e.Graphics.FillRectangle(backBrush, e.Bounds);
         TextRenderer.DrawText(e.Graphics, e.Node!.Text, Font, e.Bounds, foreColor, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
     }
+
+    private bool AskLargeCopy(string message)
+    {
+        if (ConfirmLargeCopy is null || ConfirmLargeCopy(message))
+        {
+            return true;
+        }
+
+        StatusMessage?.Invoke("복사 취소됨");
+        return false;
+    }
+
+    private static long LocalSize(IEnumerable<string> fullPaths)
+    {
+        long total = 0;
+        foreach (var path in fullPaths)
+        {
+            if (QueryContent.IsRemote(path))
+            {
+                continue;
+            }
+
+            try
+            {
+                total += new FileInfo(path).Length;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+            }
+        }
+        return total;
+    }
+
+    internal static int CountLines(string text)
+    {
+        if (text.Length == 0)
+        {
+            return 0;
+        }
+
+        var count = 1;
+        foreach (var c in text)
+        {
+            if (c == '\n')
+            {
+                count++;
+            }
+        }
+        return text.EndsWith('\n') ? count - 1 : count;
+    }
+
+    internal static string FormatSize(long bytes) => bytes >= 1024 * 1024
+        ? $"{bytes / 1024d / 1024d:0.#} MB"
+        : $"{bytes / 1024d:0.#} KB";
 
     private void QueryTreeView_ItemDrag(object? sender, ItemDragEventArgs e)
     {

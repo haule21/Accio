@@ -1,7 +1,9 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using System.Drawing.Text;
 using System.Windows.Forms;
+using Accio.Services.Core;
 
 namespace Accio.Controls;
 
@@ -34,6 +36,35 @@ internal static class TreeIcons
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(IntPtr hIcon);
 
+    private static readonly Dictionary<string, (string Label, Color Color)> Badges = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".sql"] = ("SQL", Color.FromArgb(214, 108, 38)),
+        [".txt"] = ("TXT", Color.FromArgb(110, 120, 130)),
+        [".md"] = ("MD", Color.FromArgb(60, 70, 85)),
+        [".csv"] = ("CSV", Color.FromArgb(33, 140, 72)),
+        [".json"] = ("{ }", Color.FromArgb(190, 150, 20)),
+        [".xml"] = ("XML", Color.FromArgb(0, 120, 180)),
+        [".yml"] = ("YML", Color.FromArgb(170, 40, 60)),
+        [".yaml"] = ("YML", Color.FromArgb(170, 40, 60)),
+        [".ini"] = ("INI", Color.FromArgb(120, 90, 160)),
+        [".cfg"] = ("CFG", Color.FromArgb(120, 90, 160)),
+        [".conf"] = ("CNF", Color.FromArgb(120, 90, 160)),
+        [".log"] = ("LOG", Color.FromArgb(140, 110, 80)),
+        [".ps1"] = ("PS", Color.FromArgb(1, 36, 86)),
+        [".bat"] = ("BAT", Color.FromArgb(40, 40, 40)),
+        [".cmd"] = ("CMD", Color.FromArgb(40, 40, 40)),
+        [".sh"] = ("SH", Color.FromArgb(30, 110, 50)),
+        [".py"] = ("PY", Color.FromArgb(55, 118, 171)),
+    };
+
+    public static string ForFile(string name)
+    {
+        var ext = Path.GetExtension(name);
+        return string.IsNullOrEmpty(ext) || !FileTreeService.AllowedExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase)
+            ? File
+            : "ext" + ext.ToLowerInvariant();
+    }
+
     public static ImageList Create()
     {
         var size = SystemInformation.SmallIconSize;
@@ -41,6 +72,15 @@ internal static class TreeIcons
         list.Images.Add(FolderClosed, StockIcon(SiidFolder, size) ?? DrawFolder(size, open: false));
         list.Images.Add(FolderOpen, StockIcon(SiidFolderOpen, size) ?? DrawFolder(size, open: true));
         list.Images.Add(File, StockIcon(SiidDocNoAssoc, size) ?? DrawFile(size));
+
+        foreach (var ext in FileTreeService.AllowedExtensions)
+        {
+            var key = "ext" + ext.ToLowerInvariant();
+            if (!list.Images.ContainsKey(key))
+            {
+                list.Images.Add(key, DrawBadge(size, ext));
+            }
+        }
         return list;
     }
 
@@ -73,6 +113,43 @@ internal static class TreeIcons
         {
             return null;
         }
+    }
+
+    internal static Bitmap DrawBadge(Size size, string ext)
+    {
+        var (label, color) = Badges.TryGetValue(ext, out var badge)
+            ? badge
+            : (ext.TrimStart('.').ToUpperInvariant(), Color.FromArgb(110, 120, 130));
+        if (label.Length > 3)
+        {
+            label = label[..3];
+        }
+
+        var bmp = new Bitmap(size.Width, size.Height);
+        using var g = Graphics.FromImage(bmp);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        float w = size.Width, h = size.Height;
+        float left = w * 0.16f, right = w * 0.84f, top = h * 0.04f, bottom = h * 0.96f, fold = w * 0.26f;
+
+        using (var page = new GraphicsPath())
+        {
+            page.AddPolygon(new[] { new PointF(left, top), new PointF(right - fold, top), new PointF(right, top + fold), new PointF(right, bottom), new PointF(left, bottom) });
+            g.FillPath(Brushes.White, page);
+            using var border = new Pen(Color.FromArgb(150, 150, 150), Math.Max(1f, w / 16f));
+            g.DrawPath(border, page);
+        }
+
+        using (var band = new SolidBrush(color))
+        {
+            g.FillRectangle(band, 0, h * 0.46f, w, h * 0.42f);
+        }
+
+        var fontPx = label.Length >= 3 ? h * 0.34f : h * 0.4f;
+        using var font = new Font("Segoe UI", fontPx, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
+        g.DrawString(label, font, Brushes.White, new RectangleF(-w * 0.1f, h * 0.46f, w * 1.2f, h * 0.42f), sf);
+        return bmp;
     }
 
     private static Bitmap DrawFolder(Size size, bool open)
