@@ -84,4 +84,13 @@ public class TreeViewTests
             Directory.Delete(root, true);
         }
     }
+
+    [Fact]
+    public void SavedWindowOffAllScreens_IsNotUsed()
+    {
+        Assert.False(Accio.Forms.MainPopupForm.IsVisibleOnAnyScreen(System.Drawing.Rectangle.Empty));
+        Assert.False(Accio.Forms.MainPopupForm.IsVisibleOnAnyScreen(new System.Drawing.Rectangle(-50000, -50000, 360, 480)));
+        var area = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+        Assert.True(Accio.Forms.MainPopupForm.IsVisibleOnAnyScreen(new System.Drawing.Rectangle(area.X + 10, area.Y + 10, 360, 480)));
+    }
 }
