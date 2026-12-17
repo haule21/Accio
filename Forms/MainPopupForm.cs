@@ -195,16 +195,47 @@ public sealed class MainPopupForm : Form
         TopMost = state.IsPinned;
         ApplySettings(state.Settings ?? new CopySettings());
 
-        if (state.WindowBounds is { } wb && wb.Width > 0 && wb.Height > 0)
-        {
-            Bounds = new Rectangle(wb.X, wb.Y, wb.Width, wb.Height);
-        }
+        var saved = state.WindowBounds is { } wb && wb.Width > 0 && wb.Height > 0
+            ? new Rectangle(wb.X, wb.Y, wb.Width, wb.Height)
+            : Rectangle.Empty;
+        Bounds = IsVisibleOnAnyScreen(saved) ? saved : CenteredOnPrimaryScreen(Size);
 
         UpdateHeaderButtons();
         if (!string.IsNullOrEmpty(_rootPath))
         {
             _ = ReloadTreeAsync(showErrorDialog: false);
         }
+        else
+        {
+            OnTreeStatusMessage("📁 버튼을 눌러 쿼리 폴더를 연결하세요");
+        }
+    }
+
+    internal static bool IsVisibleOnAnyScreen(Rectangle bounds)
+    {
+        if (bounds.IsEmpty)
+        {
+            return false;
+        }
+
+        var titleStrip = new Rectangle(bounds.X, bounds.Y, bounds.Width, 30);
+        foreach (var screen in Screen.AllScreens)
+        {
+            var visible = Rectangle.Intersect(screen.WorkingArea, titleStrip);
+            if (visible.Width >= 80 && visible.Height >= 10)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Rectangle CenteredOnPrimaryScreen(Size size)
+    {
+        var area = (Screen.PrimaryScreen ?? Screen.AllScreens[0]).WorkingArea;
+        var width = Math.Min(size.Width, area.Width);
+        var height = Math.Min(size.Height, area.Height);
+        return new Rectangle(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height);
     }
 
     private void MainPopupForm_FormClosing(object? sender, FormClosingEventArgs e)
