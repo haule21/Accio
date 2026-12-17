@@ -8,6 +8,7 @@ WinForms를 참조하지 않는다 (MCP 모드에서도 쓰임).
 | `IQueryTreeService.cs` | 트리/상태 서비스 계약 |
 | `FileTreeService.cs` | 구현. 로컬 폴더 스캔 + 원격(Git) 트리 구성 + 파일 감시 |
 | `StateManager.cs` | state.json 읽기/쓰기. 임시 파일에 쓰고 `File.Replace`로 교체(깨짐 방지) |
+| `TextEncodings.cs` | 인코딩 판별/해석: BOM(UTF-8/UTF-16) → 엄격 UTF-8 → CP949. 정적 생성자에서 `CodePagesEncodingProvider`를 등록한다 (.NET 기본에는 CP949가 없어 등록 없이 `GetEncoding(949)`를 부르면 NotSupportedException으로 앱이 죽음). 복사(ClipboardService)와 간편 수정(QuickEditForm)이 같이 쓴다. UTF-8 BOM 유무를 그대로 돌려줘서 저장 시 원본 형식 유지 |
 | `PathProbe.cs` | 시간 제한(기본 3초) 경로 확인. 응답 없으면 null |
 | `Remote/` | 원격 소스 (별도 AGENT_PROMPT.md) |
 

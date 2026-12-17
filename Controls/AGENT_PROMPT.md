@@ -4,9 +4,10 @@
 - `QueryTreeView.cs` : `TreeView` 상속. 노드 Tag에 `QueryNode`를 담는다.
 - `TreeIcons.cs` : 트리 아이콘 목록.
   - 폴더/열린 폴더: Windows 기본 아이콘(`SHGetStockIconInfo`), 못 얻으면 직접 그림.
-  - 파일: 허용 확장자(`FileTreeService.AllowedExtensions`)마다 직접 그린 배지 아이콘(문서 모양 + 색 띠 + "SQL" 같은 글자). 색·글자는 `Badges` 표에서 지정. 키는 `ext.sql` 형태(`ForFile`).
-  - Windows 연결 아이콘(SHGetFileInfo)은 쓰지 않는다: PC마다 다르고 .sql/.yaml 등은 빈 아이콘으로 나와 구분이 안 됨.
-  - 확장자를 추가하면 `Badges`에도 색·글자를 넣는다 (없으면 회색 + 확장자 앞 3글자).
+  - 파일: 허용 확장자(`FileTreeService.AllowedExtensions`)마다 Windows에 연결된 아이콘(`SHGetFileInfo`, 탐색기와 같은 아이콘. 예: .py → Python, .csv → Excel). 키는 `ext.sql` 형태(`ForFile`).
+  - Windows가 빈 문서 아이콘을 주는 확장자(연결 프로그램 없음, 예: .sql/.cfg/.yaml)는 Windows 텍스트 파일(.txt) 아이콘으로 대체. 빈 아이콘 판별은 알 수 없는 확장자 아이콘·`SIID_DOCNOASSOC`과 픽셀 비교.
+  - 아이콘을 하나도 얻지 못하면 직접 그린 배지(`DrawBadge`)로 대체.
+  - 아이콘은 PC의 연결 프로그램에 따라 다르게 보인다.
 
 ## 동작
 - 폴더/파일 구분: +/− 표시와 선을 끄고(`ShowPlusMinus=false`) 아이콘으로 표시. 폴더는 펼치면 열린 폴더, 접으면 닫힌 폴더 아이콘(`AfterExpand`/`AfterCollapse`).

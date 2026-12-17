@@ -407,7 +407,7 @@ public sealed class QueryTreeView : TreeView
         {
             combined = _actionService.BuildCombinedQuery(fullPaths, _rootPath);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or NotSupportedException or System.Text.DecoderFallbackException or ArgumentException)
         {
             StatusMessage?.Invoke("⚠ 읽기 실패: " + ex.Message);
             return;

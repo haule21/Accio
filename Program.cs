@@ -30,6 +30,9 @@ namespace Accio
 
             System.Windows.Forms.Application.EnableVisualStyles();
             System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
+            System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.CatchException);
+            System.Windows.Forms.Application.ThreadException += (_, e) =>
+                System.Windows.Forms.MessageBox.Show("작업 중 문제가 생겼어요.\n\n" + e.Exception.Message, "Accio", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Warning);
             var form = new Forms.MainPopupForm(treeService, actionService);
             instance.ListenForShutdown(form.RequestExit);
             System.Windows.Forms.Application.Run(form);

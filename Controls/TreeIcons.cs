@@ -73,14 +73,32 @@ internal static class TreeIcons
         list.Images.Add(FolderOpen, StockIcon(SiidFolderOpen, size) ?? DrawFolder(size, open: true));
         list.Images.Add(File, StockIcon(SiidDocNoAssoc, size) ?? DrawFile(size));
 
+        using var unknown = AssociatedIcon(".accio-unknown-type", size);
+        using var noAssoc = StockIcon(SiidDocNoAssoc, size);
+        var text = AssociatedIcon(".txt", size);
+        if (text is not null && IsBlank(text, unknown, noAssoc))
+        {
+            text.Dispose();
+            text = null;
+        }
+
         foreach (var ext in FileTreeService.AllowedExtensions)
         {
             var key = "ext" + ext.ToLowerInvariant();
-            if (!list.Images.ContainsKey(key))
+            if (list.Images.ContainsKey(key))
             {
-                list.Images.Add(key, DrawBadge(size, ext));
+                continue;
             }
+
+            var icon = AssociatedIcon(ext, size);
+            if (icon is null || IsBlank(icon, unknown, noAssoc))
+            {
+                icon?.Dispose();
+                icon = text is null ? DrawBadge(size, ext) : new Bitmap(text);
+            }
+            list.Images.Add(key, icon);
         }
+        text?.Dispose();
         return list;
     }
 
@@ -113,6 +131,85 @@ internal static class TreeIcons
         {
             return null;
         }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ShFileInfo
+    {
+        public IntPtr hIcon;
+        public int iIcon;
+        public uint dwAttributes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szDisplayName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
+        public string szTypeName;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref ShFileInfo psfi, uint cbFileInfo, uint uFlags);
+
+    private static Bitmap? AssociatedIcon(string ext, Size size)
+    {
+        try
+        {
+            var info = new ShFileInfo();
+            var result = SHGetFileInfo("file" + ext, 0x80, ref info, (uint)Marshal.SizeOf<ShFileInfo>(), 0x100 | 0x1 | 0x10);
+            if (result == IntPtr.Zero || info.hIcon == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            try
+            {
+                using var icon = Icon.FromHandle(info.hIcon);
+                using var raw = icon.ToBitmap();
+                var bmp = new Bitmap(size.Width, size.Height);
+                using var g = Graphics.FromImage(bmp);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(raw, new Rectangle(Point.Empty, size));
+                return bmp;
+            }
+            finally
+            {
+                DestroyIcon(info.hIcon);
+            }
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or ExternalException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsBlank(Bitmap icon, params Bitmap?[] blanks)
+    {
+        foreach (var blank in blanks)
+        {
+            if (blank is not null && Looks(icon, blank))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool Looks(Bitmap a, Bitmap b)
+    {
+        if (a.Size != b.Size)
+        {
+            return false;
+        }
+
+        long diff = 0;
+        for (var y = 0; y < a.Height; y++)
+        {
+            for (var x = 0; x < a.Width; x++)
+            {
+                var p = a.GetPixel(x, y);
+                var q = b.GetPixel(x, y);
+                diff += Math.Abs(p.R - q.R) + Math.Abs(p.G - q.G) + Math.Abs(p.B - q.B) + Math.Abs(p.A - q.A);
+            }
+        }
+        return diff / (double)(a.Width * a.Height) < 12;
     }
 
     internal static Bitmap DrawBadge(Size size, string ext)
