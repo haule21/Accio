@@ -9,7 +9,12 @@ namespace Accio.Services.Core;
 /// </summary>
 public class FileTreeService : IQueryTreeService, IDisposable
 {
-    private static readonly string[] AllowedExtensions = { ".sql", ".txt" };
+    private static readonly string[] AllowedExtensions =
+    {
+        // 사람이 읽을 수 있는 텍스트/스크립트 계열 확장자만 트리에 노출한다 (바이너리 파일 제외).
+        ".sql", ".txt", ".md", ".csv", ".json", ".xml", ".yml", ".yaml",
+        ".ini", ".cfg", ".conf", ".log", ".ps1", ".bat", ".cmd", ".sh", ".py",
+    };
     private const int DebounceMilliseconds = 300;
 
     private readonly StateManager _stateManager;
