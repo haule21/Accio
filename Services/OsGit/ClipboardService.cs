@@ -9,17 +9,10 @@ using Accio.Services.Core;
 
 namespace Accio.Services.OsGit;
 
-/// <summary>
-/// 파일 내용을 원본 인코딩/줄바꿈을 보존한 채로 병합하고 클립보드에 복사하는 서비스.
-/// </summary>
 public class ClipboardService
 {
     private const string HeaderLine = "-- ==========================================";
 
-    /// <summary>
-    /// 여러 파일을 각 파일 상단에 상대경로 주석 헤더를 붙여 하나의 텍스트로 병합한다.
-    /// 각 파일은 자신의 원본 인코딩(BOM 유무 포함)으로 읽되, 병합 결과의 줄바꿈은 원본 그대로 유지한다.
-    /// </summary>
     public string BuildCombinedQuery(IEnumerable<string> fullPaths, string rootPath)
     {
         var paths = fullPaths?.ToList() ?? new List<string>();
@@ -30,7 +23,6 @@ public class ClipboardService
 
         if (paths.Count == 1)
         {
-            // 단일 파일 선택 시에는 헤더 없이 원본 내용 그대로 반환한다.
             return ReadFileText(paths[0]);
         }
 
@@ -48,7 +40,6 @@ public class ClipboardService
 
             if (i < paths.Count - 1)
             {
-                // 파일 간 구분을 위해 빈 줄 하나를 추가한다 (원본 줄바꿈 문자는 보존됨).
                 if (!content.EndsWith("\n") && !content.EndsWith("\r"))
                 {
                     sb.Append('\n');
@@ -60,9 +51,6 @@ public class ClipboardService
         return sb.ToString();
     }
 
-    /// <summary>
-    /// 텍스트를 Windows 클립보드로 복사한다. UI 스레드가 아닌 경우를 대비해 STA 스레드에서 실행한다.
-    /// </summary>
     public void CopyToClipboard(string text)
     {
         if (text is null)
@@ -84,7 +72,6 @@ public class ClipboardService
 
     private static string ReadFileText(string fullPath)
     {
-        // 인코딩 자동 감지(BOM 기준). BOM이 없으면 기본적으로 시스템 ANSI(EUC-KR 등)로 해석을 시도한다.
         var bytes = QueryContent.ReadAllBytes(fullPath);
         var encoding = DetectEncoding(bytes);
         return encoding.GetString(bytes).TrimStart('\uFEFF');
@@ -115,7 +102,6 @@ public class ClipboardService
         }
         catch (DecoderFallbackException)
         {
-            // UTF-8로 디코딩 불가 시 한국어 환경 기본 코드페이지(EUC-KR/CP949)로 처리한다.
             return Encoding.GetEncoding(949);
         }
     }
@@ -124,7 +110,6 @@ public class ClipboardService
     {
         if (QueryContent.IsRemote(fullPath))
         {
-            // 원격: 트리를 읽을 때 기록해 둔 루트 기준 상대 경로를 쓴다.
             return RemoteSources.TryGetRelativePath(fullPath) ?? fullPath;
         }
 

@@ -9,10 +9,6 @@ using Accio.Services.Core;
 
 namespace Accio.Forms;
 
-/// <summary>
-/// 🔗 주소로 연결: 폴더 경로나 주소를 붙여넣는 대화상자.
-/// (드라이브/네트워크 경로, Git 저장소 주소, Teams·SharePoint·OneDrive·Google Drive 폴더 주소)
-/// </summary>
 public sealed class SourceInputForm : Form
 {
     private readonly TextBox _input;
@@ -22,6 +18,7 @@ public sealed class SourceInputForm : Form
     public SourceInputForm(string? initial)
     {
         Text = "주소로 연결";
+        Icon = AppIcon.Load(SystemInformation.SmallIconSize);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -69,7 +66,6 @@ public sealed class SourceInputForm : Form
             DropDownStyle = ComboBoxStyle.DropDownList,
         };
 
-        // 동기화 폴더 찾기는 백그라운드에서 한다 (창이 멈추지 않도록).
         synced.Items.Add("찾는 중...");
         synced.SelectedIndex = 0;
         synced.Enabled = false;
@@ -134,7 +130,6 @@ public sealed class SourceInputForm : Form
         Controls.AddRange(new Control[] { title, _input, examples, syncedLabel, synced, ok, cancel });
     }
 
-    /// <summary>true = 열 수 있음, false = 잘못된 주소, null = 경로가 응답 없음.</summary>
     private static bool? IsValid(string value)
     {
         if (value.Length == 0)
@@ -144,7 +139,7 @@ public sealed class SourceInputForm : Form
 
         if (CloudLinks.GetKind(value) != CloudLinkKind.None)
         {
-            return true; // 연결 단계에서 PC의 동기화 폴더를 찾는다
+            return true;
         }
 
         return RemoteSources.IsRemote(value)

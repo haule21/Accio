@@ -6,15 +6,8 @@ using System.Threading.Tasks;
 
 namespace Accio.Services.OsGit;
 
-/// <summary>
-/// System.Diagnostics.Process를 통해 OS에 설치된 git CLI를 비동기로 호출하는 서비스.
-/// LibGit2Sharp 등 외부 Git 라이브러리는 사용하지 않는다.
-/// </summary>
 public class GitCliService
 {
-    /// <summary>
-    /// 지정된 경로가 Git 작업 트리 내부인지 확인한다.
-    /// </summary>
     public async Task<bool> IsInsideWorkTreeAsync(string path)
     {
         var workingDir = GetWorkingDirectory(path);
@@ -27,9 +20,6 @@ public class GitCliService
         return result.Success && result.StdOut.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// `git checkout -- <path>`를 실행하여 파일을 마지막 커밋 상태로 되돌린다.
-    /// </summary>
     public async Task<(bool Success, string Message)> CheckoutFileAsync(string fullPath)
     {
         var workingDir = GetWorkingDirectory(fullPath);
@@ -50,9 +40,6 @@ public class GitCliService
         return (true, "Git 저장소의 최신 커밋 상태로 되돌렸습니다.");
     }
 
-    /// <summary>
-    /// 저장소를 pull하고, push가 true면 이어서 push한다.
-    /// </summary>
     public async Task<(bool Success, string Message)> SyncAsync(string rootPath, bool push)
     {
         if (!Directory.Exists(rootPath))

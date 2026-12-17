@@ -12,11 +12,6 @@ using Accio.Services.OsGit;
 
 namespace Accio.Controls;
 
-/// <summary>
-/// 쿼리 트리를 표시하고, 클릭 복사 / 다중 선택 / 드래그 앤 드롭 순서 변경 /
-/// 우클릭 메뉴(간편 수정, 되돌리기, 숨기기)를 제공하는 컨트롤.
-/// 실제 파일 조작은 <see cref="IQueryTreeService"/>, <see cref="IQueryActionService"/>를 통해서만 수행한다.
-/// </summary>
 public sealed class QueryTreeView : TreeView
 {
     private static readonly Color SelectedBackColor = Color.FromArgb(51, 153, 255);
@@ -35,30 +30,16 @@ public sealed class QueryTreeView : TreeView
     private readonly ToolStripMenuItem _revertMenuItem;
     private readonly ToolStripMenuItem _hideMenuItem;
 
-    /// <summary>
-    /// 켜져 있으면 항목을 클릭해도 클립보드에 복사하지 않는다 (훑어보기 전용 모드).
-    /// </summary>
     public bool CopyDisabled { get; set; }
 
-    /// <summary>
-    /// 상태바 등에 짧은 피드백 메시지를 표시하기 위한 이벤트. (예: "복사됨")
-    /// </summary>
     public event Action<string>? StatusMessage;
 
-    /// <summary>
-    /// 사용자가 우클릭 메뉴에서 "간편 수정"을 선택했을 때 발생. MainPopupForm이 QuickEditForm을 띄운다.
-    /// </summary>
     public event Action<QueryNode>? QuickEditRequested;
 
-    /// <summary>
-    /// 빈 공간 우클릭 메뉴에서 "다른 폴더 선택..."을 눌렀을 때 발생. MainPopupForm이 폴더 선택 다이얼로그를 띄운다.
-    /// </summary>
     public event Action? ChangeFolderRequested;
 
-    /// <summary>빈 공간 우클릭 메뉴에서 "주소로 연결"을 눌렀을 때 발생.</summary>
     public event Action? ConnectRepositoryRequested;
 
-    /// <summary>"주소로 연결"로 입력한 원래 주소. 있으면 빈 공간 메뉴에 "주소로 이동"이 나온다.</summary>
     public string? SourceAddress { get; set; }
 
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
@@ -85,7 +66,6 @@ public sealed class QueryTreeView : TreeView
         {
             if (_selectedNodes.Count == 0 || GetNode(_selectedNodes[0]).IsDirectory)
             {
-                // 폴더이거나 선택이 없으면 되돌리기/간편수정은 비활성화
                 _quickEditMenuItem.Enabled = _selectedNodes.Count == 1 && !GetNode(_selectedNodes[0]).IsDirectory;
                 _revertMenuItem.Enabled = _quickEditMenuItem.Enabled;
             }
@@ -97,7 +77,6 @@ public sealed class QueryTreeView : TreeView
 
             _hideMenuItem.Enabled = _selectedNodes.Count >= 1;
 
-            // 원격 Git 주소에서 읽어온 항목은 읽기 전용 (수정/되돌리기 불가).
             if (QueryContent.IsRemote(_rootPath))
             {
                 _quickEditMenuItem.Enabled = false;
@@ -105,8 +84,6 @@ public sealed class QueryTreeView : TreeView
             }
         };
 
-        // 빈 공간(항목이 없는 영역) 우클릭 메뉴.
-        // 주소로 연결한 경우에는 "탐색기에서 열기" 대신 "주소로 이동"을 보여준다.
         _emptyAreaMenu = new ContextMenuStrip();
         var openRootItem = new ToolStripMenuItem("📂 탐색기에서 열기", null, (_, _) => OpenRoot());
         _emptyAreaMenu.Items.Add(openRootItem);
@@ -115,8 +92,6 @@ public sealed class QueryTreeView : TreeView
         _emptyAreaMenu.Items.Add("🔗 주소로 연결", null, (_, _) => ConnectRepositoryRequested?.Invoke());
         _emptyAreaMenu.Opening += (_, _) =>
             openRootItem.Text = string.IsNullOrWhiteSpace(SourceAddress) ? "📂 탐색기에서 열기" : "🔗 주소로 이동";
-
-        // 기본 ContextMenuStrip은 지정하지 않고, MouseUp에서 클릭 위치에 따라 두 메뉴 중 하나를 직접 띄운다.
 
         DrawNode += QueryTreeView_DrawNode;
         NodeMouseClick += QueryTreeView_NodeMouseClick;
@@ -132,27 +107,19 @@ public sealed class QueryTreeView : TreeView
         base.OnHandleCreated(e);
         try
         {
-            // 클래식 +/- 박스 대신 탐색기 스타일 쉐브론(화살표) 아이콘을 사용해 더 직관적으로 보이게 한다.
             SetWindowTheme(Handle, "explorer", null);
         }
         catch
         {
-            // 테마 적용 실패는 무시한다 (순수 시각적 개선일 뿐 기능에는 영향 없음).
         }
     }
 
-    /// <summary>
-    /// 서비스 주입. MainPopupForm 생성 시 1회 호출한다.
-    /// </summary>
     public void Initialize(IQueryTreeService treeService, IQueryActionService actionService)
     {
         _treeService = treeService;
         _actionService = actionService;
     }
 
-    /// <summary>
-    /// 주어진 루트 노드로 트리를 다시 그린다. (IQueryTreeService.LoadTree 결과를 그대로 전달)
-    /// </summary>
     public void ReloadTree(QueryNode root, string rootPath)
     {
         _rootPath = rootPath;
@@ -186,13 +153,10 @@ public sealed class QueryTreeView : TreeView
 
     private static QueryNode GetNode(TreeNode treeNode) => (QueryNode)treeNode.Tag!;
 
-    // ----- 다중 선택 / 클릭 복사 -----
-
     private void QueryTreeView_NodeMouseClick(object? sender, TreeNodeMouseClickEventArgs e)
     {
         if (e.Button != MouseButtons.Left)
         {
-            // 우클릭 시 선택이 비어있으면 해당 노드를 단일 선택 처리
             if (!_selectedNodes.Contains(e.Node))
             {
                 SetSingleSelection(e.Node);
@@ -246,7 +210,6 @@ public sealed class QueryTreeView : TreeView
     {
         if (!string.IsNullOrWhiteSpace(SourceAddress))
         {
-            // 주소로 이동: 웹 주소는 브라우저, 드라이브/네트워크 경로는 탐색기로 연다.
             try
             {
                 var address = SourceAddress.Trim();
@@ -361,8 +324,6 @@ public sealed class QueryTreeView : TreeView
         TextRenderer.DrawText(e.Graphics, e.Node!.Text, Font, e.Bounds, foreColor, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
     }
 
-    // ----- 드래그 앤 드롭 순서 변경 -----
-
     private void QueryTreeView_ItemDrag(object? sender, ItemDragEventArgs e)
     {
         if (e.Item is TreeNode node)
@@ -406,7 +367,6 @@ public sealed class QueryTreeView : TreeView
         var sourceNode = _dragSourceNode;
         _dragSourceNode = null;
 
-        // 같은 부모 하위에서 targetNode 바로 앞으로 이동 (하위 트리는 TreeNode.Clone을 통해 함께 이동됨)
         var newParentCollection = targetNode.Parent?.Nodes ?? Nodes;
         var oldParentCollection = sourceNode.Parent?.Nodes ?? Nodes;
 
@@ -415,7 +375,6 @@ public sealed class QueryTreeView : TreeView
 
         if (newParentCollection != oldParentCollection)
         {
-            // 서로 다른 폴더로의 이동은 이번 버전에서는 지원하지 않음(동일 부모 내 순서 변경만 처리)
             return;
         }
 
@@ -444,8 +403,6 @@ public sealed class QueryTreeView : TreeView
         }
         return false;
     }
-
-    // ----- 우클릭 메뉴 -----
 
     private void OnQuickEditClicked(object? sender, EventArgs e)
     {
@@ -494,9 +451,6 @@ public sealed class QueryTreeView : TreeView
             _treeService.HidePath(node.RelativePath);
         }
 
-        // HidePath는 state.json(메타데이터)만 바꿀 뿐 파일시스템 이벤트를 일으키지 않으므로
-        // FileSystemWatcher 기반의 TreeChanged가 발생하지 않는다. 그래서 트리를 다시 로드하지 않고
-        // 지금 선택된 노드를 화면에서 즉시 제거해야 "숨기기"가 바로 반영된다.
         foreach (var treeNode in toRemove)
         {
             (treeNode.Parent?.Nodes ?? Nodes).Remove(treeNode);

@@ -8,14 +8,6 @@ public enum RepositoryHostKind
     GitLab,
 }
 
-/// <summary>
-/// 원격 Git 저장소 주소를 해석한 결과. clone 없이 호스트 API로 폴더 구조/파일을 직접 읽을 때 쓴다.
-/// 지원 형식:
-///   https://github.com/owner/repo
-///   https://github.com/owner/repo/tree/main/Samples/QueryRoot      (브라우저 주소창 주소 그대로)
-///   https://gitlab.com/group/sub/repo/-/tree/dev/queries
-///   git@github.com:owner/repo.git
-/// </summary>
 public sealed record RepositorySource(
     RepositoryHostKind Kind,
     string Host,
@@ -31,12 +23,10 @@ public sealed record RepositorySource(
         @"^(?:ssh://)?[\w.-]+@(?<host>[\w.-]+)[:/](?<rest>.+)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    // .../tree/<branch>/<path>  또는 GitLab의 .../-/tree/<branch>/<path>  (blob = 파일 주소)
     private static readonly Regex TreeRegex = new(
         @"^(?<project>.+?)(?:/-)?/(?:tree|blob)/(?<branch>[^/]+)(?:/(?<path>.*))?$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    /// <summary>로컬/UNC 경로가 아니라 원격 저장소 주소 형태인지.</summary>
     public static bool IsRemote(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -67,7 +57,7 @@ public sealed record RepositorySource(
         }
 
         var host = m.Groups["host"].Value;
-        var at = host.LastIndexOf('@'); // https://user:token@host 형태의 사용자 정보 제거
+        var at = host.LastIndexOf('@');
         if (at >= 0)
         {
             host = host[(at + 1)..];
@@ -95,13 +85,13 @@ public sealed record RepositorySource(
         project = Uri.UnescapeDataString(project).Trim('/');
         if (project.Split('/').Length < 2)
         {
-            return null; // 최소 owner/repo 필요
+            return null;
         }
 
         var kind = host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
                    || host.Equals("www.github.com", StringComparison.OrdinalIgnoreCase)
             ? RepositoryHostKind.GitHub
-            : RepositoryHostKind.GitLab; // github.com 이외는 GitLab(사내 GitLab 포함) API로 읽는다.
+            : RepositoryHostKind.GitLab;
 
         if (kind == RepositoryHostKind.GitHub)
         {
@@ -111,7 +101,6 @@ public sealed record RepositorySource(
         return new RepositorySource(kind, host, project, branch, subPath);
     }
 
-    /// <summary>브랜치와 저장소 내 경로를 붙인 웹 주소 (트리 노드의 FullPath로 쓰인다).</summary>
     public string BuildWebUrl(string branch, string repoPath)
     {
         var sep = Kind == RepositoryHostKind.GitLab ? "/-/tree/" : "/tree/";
@@ -123,6 +112,5 @@ public sealed record RepositorySource(
         return url;
     }
 
-    /// <summary>저장소 이름 (owner/repo 의 repo).</summary>
     public string RepositoryName => ProjectPath.Split('/').Last();
 }

@@ -9,18 +9,18 @@
     <AssemblyName>Accio</AssemblyName>
     <RootNamespace>Accio</RootNamespace>
 
-    <!-- 배포: 단일 EXE, 경량(런타임 미포함) -->
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <ApplicationIcon>Assets\Accio.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Accio.Tests" />
+    <EmbeddedResource Include="Assets\Accio.ico" LogicalName="Accio.ico" />
   </ItemGroup>
 
-  <!-- Tests/ has its own project (Tests/Accio.Tests.csproj); keep it out of this project's compile glob. -->
   <ItemGroup>
     <Compile Remove="Tests/**/*.cs" />
     <Compile Remove="bin/**/*.cs" />

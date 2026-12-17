@@ -9,18 +9,6 @@ using Accio.Services.OsGit;
 
 namespace Accio.Mcp
 {
-    // 구현 방식 선택 이유 (Implementation choice rationale):
-    // 이 프로젝트에는 NuGet 패키지 복원 인프라(csproj/lock 파일)가 아직 확정되지 않았고,
-    // ModelContextProtocol / ModelContextProtocol.Server 공식 C# SDK를 전제로 하면 다른 Worker들의
-    // 빌드가 패키지 복원 실패 시 깨질 위험이 있다. 반면 MCP의 stdio 트랜스포트 규격 자체는 단순하다:
-    // 줄바꿈으로 구분된(UTF-8, 한 메시지 = 한 줄) JSON-RPC 2.0 메시지를 stdin/stdout으로 주고받는다.
-    // 따라서 외부 SDK 의존성 없이 표준 입출력 기반으로 JSON-RPC를 직접 처리하는 경량 구현을 선택했다.
-    // 이 방식은 추가 패키지 설치 없이 .NET 8 BCL(System.Text.Json)만으로 안정적으로 동작한다.
-    /// <summary>
-    /// Minimal stdio JSON-RPC 2.0 server implementing the MCP "tools" surface for Accio.
-    /// Never writes to stdout except for protocol responses, and never uses Console.WriteLine
-    /// for logging (would corrupt the stdio stream) - all diagnostics go to Console.Error.
-    /// </summary>
     public sealed class McpServerRunner
     {
         private const string ProtocolVersion = "2024-11-05";
@@ -89,7 +77,6 @@ namespace Accio.Mcp
                 return BuildError(id, -32600, "Invalid request: missing method");
             }
 
-            // Notifications (no "id") never get a response, per JSON-RPC 2.0.
             bool isNotification = id == null;
 
             try
