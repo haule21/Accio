@@ -34,3 +34,7 @@
 - 배포 exe: `dotnet publish Accio.csproj -c Release -o publish` → `publish/Accio.exe` (단일 파일)
 - 실행 중인 Accio가 있으면 `bin/Debug` exe가 잠겨 빌드가 실패한다. 트레이 아이콘 우클릭 → 종료 후 빌드한다.
 - 작업이 끝나면 이 파일의 "현재 상태 / 남은 일"을 갱신한다.
+
+## README 아이콘
+- README 맨 위 아이콘은 커밋 고정 주소(`raw.githubusercontent.com/haule21/Accio/<커밋>/Assets/Accio-256.png`)를 쓴다. 상대 경로(`Assets/...`)는 PR 화면·외부 사이트에서 깨진다.
+- 아이콘을 바꾸면 새 커밋을 push한 뒤 README의 주소를 그 커밋으로 바꾼다.
