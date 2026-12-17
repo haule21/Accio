@@ -13,7 +13,7 @@ public class ClipboardService
 {
     private const string HeaderLine = "-- ==========================================";
 
-    public string BuildCombinedQuery(IEnumerable<string> fullPaths, string rootPath)
+    public string BuildCombinedQuery(IEnumerable<string> fullPaths, string rootPath, bool withSeparators = true)
     {
         var paths = fullPaths?.ToList() ?? new List<string>();
         if (paths.Count == 0)
@@ -30,12 +30,15 @@ public class ClipboardService
         for (var i = 0; i < paths.Count; i++)
         {
             var fullPath = paths[i];
-            var relativePath = GetRelativePath(rootPath, fullPath);
             var content = ReadFileText(fullPath);
 
-            sb.Append(HeaderLine).Append('\n');
-            sb.Append("-- [").Append(relativePath).Append(']').Append('\n');
-            sb.Append(HeaderLine).Append('\n');
+            if (withSeparators)
+            {
+                var relativePath = GetRelativePath(rootPath, fullPath);
+                sb.Append(HeaderLine).Append('\n');
+                sb.Append("-- [").Append(relativePath).Append(']').Append('\n');
+                sb.Append(HeaderLine).Append('\n');
+            }
             sb.Append(content);
 
             if (i < paths.Count - 1)

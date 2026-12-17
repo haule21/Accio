@@ -13,6 +13,17 @@ public class AppState
     public Dictionary<string, List<string>> CustomOrder { get; set; } = new();
 
     public HashSet<string> HiddenPaths { get; set; } = new();
+
+    public CopySettings Settings { get; set; } = new();
+}
+
+public class CopySettings
+{
+    public bool UseSeparatorComments { get; set; } = true;
+
+    public bool CopyOnDoubleClick { get; set; }
+
+    public bool MultiSelect { get; set; } = true;
 }
 
 public class WindowBounds

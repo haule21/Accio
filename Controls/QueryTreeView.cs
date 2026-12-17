@@ -44,6 +44,28 @@ public sealed class QueryTreeView : TreeView
 
     public Func<string, bool>? ConfirmLargeCopy { get; set; }
 
+    public bool UseSeparatorComments { get; set; } = true;
+
+    public bool CopyOnDoubleClick { get; set; }
+
+    private bool _multiSelect = true;
+
+    public bool MultiSelect
+    {
+        get => _multiSelect;
+        set
+        {
+            _multiSelect = value;
+            if (!value && _selectedNodes.Count > 1)
+            {
+                SetSingleSelection(_selectedNodes[^1]);
+                Invalidate();
+            }
+        }
+    }
+
+    private long _lastDoubleClickTick;
+
     public const long LargeCopyBytes = 1024 * 1024;
 
     public const int LargeCopyLines = 5000;
@@ -72,12 +94,19 @@ public sealed class QueryTreeView : TreeView
         _hideMenuItem = new ToolStripMenuItem("목록에서 숨기기", null, OnHideClicked);
 
         NodeContextMenu = new ContextMenuStrip();
+        var copyMenuItem = new ToolStripMenuItem("📋 복사", null, (_, _) => CopySelectionToClipboard()) { ShortcutKeyDisplayString = "Ctrl+C" };
+        NodeContextMenu.Items.Add(copyMenuItem);
+        NodeContextMenu.Items.Add(new ToolStripSeparator());
         NodeContextMenu.Items.Add(_quickEditMenuItem);
         NodeContextMenu.Items.Add(_revertMenuItem);
         NodeContextMenu.Items.Add(new ToolStripSeparator());
         NodeContextMenu.Items.Add(_hideMenuItem);
+        NodeContextMenu.Items.Add(new ToolStripSeparator());
+        NodeContextMenu.Items.Add("📂 모두 펼치기", null, (_, _) => ExpandAllFolders());
+        NodeContextMenu.Items.Add("📁 모두 닫기", null, (_, _) => CollapseAllFolders());
         NodeContextMenu.Opening += (_, e) =>
         {
+            copyMenuItem.Enabled = _selectedNodes.Any(n => !GetNode(n).IsDirectory);
             if (_selectedNodes.Count == 0 || GetNode(_selectedNodes[0]).IsDirectory)
             {
                 _quickEditMenuItem.Enabled = _selectedNodes.Count == 1 && !GetNode(_selectedNodes[0]).IsDirectory;
@@ -104,12 +133,16 @@ public sealed class QueryTreeView : TreeView
         _emptyAreaMenu.Items.Add(new ToolStripSeparator());
         _emptyAreaMenu.Items.Add("📂 폴더 선택", null, (_, _) => ChangeFolderRequested?.Invoke());
         _emptyAreaMenu.Items.Add("🔗 주소로 연결", null, (_, _) => ConnectRepositoryRequested?.Invoke());
+        _emptyAreaMenu.Items.Add(new ToolStripSeparator());
+        _emptyAreaMenu.Items.Add("📂 모두 펼치기", null, (_, _) => ExpandAllFolders());
+        _emptyAreaMenu.Items.Add("📁 모두 닫기", null, (_, _) => CollapseAllFolders());
         _emptyAreaMenu.Opening += (_, _) =>
             openRootItem.Text = string.IsNullOrWhiteSpace(SourceAddress) ? "📂 탐색기에서 열기" : "🔗 주소로 이동";
 
         DrawNode += QueryTreeView_DrawNode;
         NodeMouseClick += QueryTreeView_NodeMouseClick;
         MouseUp += QueryTreeView_MouseUp;
+        KeyDown += QueryTreeView_KeyDown;
         ItemDrag += QueryTreeView_ItemDrag;
         DragEnter += QueryTreeView_DragEnter;
         DragOver += QueryTreeView_DragOver;
@@ -138,11 +171,11 @@ public sealed class QueryTreeView : TreeView
     {
         if (!string.Equals(_rootPath, rootPath, StringComparison.OrdinalIgnoreCase))
         {
-            _collapsedPaths.Clear();
+            _expandedPaths.Clear();
         }
         else
         {
-            RememberCollapsed(Nodes);
+            RememberExpanded(Nodes);
         }
 
         _rootPath = rootPath;
@@ -156,8 +189,8 @@ public sealed class QueryTreeView : TreeView
             {
                 Nodes.Add(BuildTreeNode(child));
             }
-            ExpandAll();
-            RestoreCollapsed(Nodes);
+            RestoreExpanded(Nodes);
+            RefreshFolderIcons(Nodes);
         }
         finally
         {
@@ -165,9 +198,46 @@ public sealed class QueryTreeView : TreeView
         }
     }
 
-    private readonly HashSet<string> _collapsedPaths = new(StringComparer.Ordinal);
+    public void ExpandAllFolders()
+    {
+        BeginUpdate();
+        try
+        {
+            ExpandAll();
+            RefreshFolderIcons(Nodes);
+        }
+        finally
+        {
+            EndUpdate();
+        }
+    }
 
-    private void RememberCollapsed(TreeNodeCollection nodes)
+    public void CollapseAllFolders()
+    {
+        BeginUpdate();
+        try
+        {
+            CollapseAll();
+            RefreshFolderIcons(Nodes);
+        }
+        finally
+        {
+            EndUpdate();
+        }
+    }
+
+    private static void RefreshFolderIcons(TreeNodeCollection nodes)
+    {
+        foreach (TreeNode node in nodes)
+        {
+            SetFolderIcon(node, node.IsExpanded);
+            RefreshFolderIcons(node.Nodes);
+        }
+    }
+
+    private readonly HashSet<string> _expandedPaths = new(StringComparer.Ordinal);
+
+    private void RememberExpanded(TreeNodeCollection nodes)
     {
         foreach (TreeNode node in nodes)
         {
@@ -179,17 +249,17 @@ public sealed class QueryTreeView : TreeView
 
             if (node.IsExpanded)
             {
-                _collapsedPaths.Remove(queryNode.RelativePath);
+                _expandedPaths.Add(queryNode.RelativePath);
             }
             else
             {
-                _collapsedPaths.Add(queryNode.RelativePath);
+                _expandedPaths.Remove(queryNode.RelativePath);
             }
-            RememberCollapsed(node.Nodes);
+            RememberExpanded(node.Nodes);
         }
     }
 
-    private void RestoreCollapsed(TreeNodeCollection nodes)
+    private void RestoreExpanded(TreeNodeCollection nodes)
     {
         foreach (TreeNode node in nodes)
         {
@@ -199,11 +269,11 @@ public sealed class QueryTreeView : TreeView
                 continue;
             }
 
-            RestoreCollapsed(node.Nodes);
-            if (_collapsedPaths.Contains(queryNode.RelativePath))
+            if (_expandedPaths.Contains(queryNode.RelativePath))
             {
-                node.Collapse(ignoreChildren: true);
+                node.Expand();
             }
+            RestoreExpanded(node.Nodes);
         }
     }
 
@@ -236,6 +306,7 @@ public sealed class QueryTreeView : TreeView
         if (m.Msg == WmLButtonDblClk)
         {
             m.Msg = WmLButtonDown;
+            _lastDoubleClickTick = Environment.TickCount64;
         }
         base.WndProc(ref m);
     }
@@ -253,10 +324,19 @@ public sealed class QueryTreeView : TreeView
             return;
         }
 
-        bool ctrl = (ModifierKeys & Keys.Control) == Keys.Control;
-        bool shift = (ModifierKeys & Keys.Shift) == Keys.Shift;
+        var isDouble = Environment.TickCount64 - _lastDoubleClickTick < SystemInformation.DoubleClickTime;
+        _lastDoubleClickTick = 0;
+        bool ctrl = MultiSelect && (ModifierKeys & Keys.Control) == Keys.Control;
+        bool shift = MultiSelect && (ModifierKeys & Keys.Shift) == Keys.Shift;
 
-        if (ctrl)
+        if (isDouble)
+        {
+            if (!_selectedNodes.Contains(e.Node))
+            {
+                SetSingleSelection(e.Node);
+            }
+        }
+        else if (ctrl)
         {
             ToggleSelection(e.Node);
         }
@@ -266,7 +346,11 @@ public sealed class QueryTreeView : TreeView
         }
         else
         {
-            SetSingleSelection(e.Node);
+            var keepGroup = CopyOnDoubleClick && _selectedNodes.Count > 1 && _selectedNodes.Contains(e.Node);
+            if (!keepGroup)
+            {
+                SetSingleSelection(e.Node);
+            }
             if (GetNode(e.Node).IsDirectory)
             {
                 e.Node.Toggle();
@@ -275,9 +359,24 @@ public sealed class QueryTreeView : TreeView
 
         Invalidate();
 
-        if (!CopyDisabled && _selectedNodes.Count > 0)
+        var shouldCopy = CopyOnDoubleClick ? isDouble : !isDouble;
+        if (shouldCopy && !CopyDisabled && _selectedNodes.Count > 0)
         {
             CopySelectionToClipboard();
+        }
+    }
+
+    private void QueryTreeView_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Enter || (e.Control && e.KeyCode == Keys.C))
+        {
+            if (_selectedNodes.Count == 0 && SelectedNode is not null)
+            {
+                SetSingleSelection(SelectedNode);
+            }
+            CopySelectionToClipboard();
+            e.Handled = true;
+            e.SuppressKeyPress = true;
         }
     }
 
@@ -405,7 +504,7 @@ public sealed class QueryTreeView : TreeView
         string combined;
         try
         {
-            combined = _actionService.BuildCombinedQuery(fullPaths, _rootPath);
+            combined = _actionService.BuildCombinedQuery(fullPaths, _rootPath, UseSeparatorComments);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or NotSupportedException or System.Text.DecoderFallbackException or ArgumentException)
         {

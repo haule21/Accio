@@ -26,6 +26,7 @@ public sealed class MainPopupForm : Form
     private readonly Button _gitSyncButton;
     private readonly Button _copyLockButton;
     private readonly Button _closeButton;
+    private readonly Button _settingsButton;
     private readonly ToolTip _toolTip;
     private readonly Label _statusLabel;
     private readonly QueryTreeView _treeView;
@@ -94,6 +95,8 @@ public sealed class MainPopupForm : Form
         _gitSyncButton = CreateHeaderButton("🔄", DockStyle.Left);
         _copyLockButton = CreateHeaderButton("📋", DockStyle.Left);
         _closeButton = CreateHeaderButton("✕", DockStyle.Right);
+        _settingsButton = CreateHeaderButton("⚙", DockStyle.Right);
+        _settingsButton.Click += (_, _) => OpenSettings();
 
         _pinButton.Click += PinButton_Click;
         _folderMenu = new ContextMenuStrip();
@@ -106,7 +109,9 @@ public sealed class MainPopupForm : Form
 
         _toolTip.SetToolTip(_folderButton, "폴더 열기 · 주소로 연결");
         _toolTip.SetToolTip(_closeButton, "트레이로 숨기기");
+        _toolTip.SetToolTip(_settingsButton, "설정");
 
+        _headerPanel.Controls.Add(_settingsButton);
         _headerPanel.Controls.Add(_closeButton);
         _headerPanel.Controls.Add(_gitSyncButton);
         _headerPanel.Controls.Add(_copyLockButton);
@@ -186,6 +191,7 @@ public sealed class MainPopupForm : Form
         _sourceAddress = string.IsNullOrWhiteSpace(state.LastSourceAddress) ? null : state.LastSourceAddress;
         _treeView.SourceAddress = _sourceAddress;
         TopMost = state.IsPinned;
+        ApplySettings(state.Settings ?? new CopySettings());
 
         if (state.WindowBounds is { } wb && wb.Width > 0 && wb.Height > 0)
         {
@@ -598,6 +604,29 @@ public sealed class MainPopupForm : Form
             (int)(a.G + (b.G - a.G) * t),
             (int)(a.B + (b.B - a.B) * t));
 
+    private void ApplySettings(CopySettings settings)
+    {
+        _treeView.UseSeparatorComments = settings.UseSeparatorComments;
+        _treeView.CopyOnDoubleClick = settings.CopyOnDoubleClick;
+        _treeView.MultiSelect = settings.MultiSelect;
+    }
+
+    private void OpenSettings()
+    {
+        var state = _treeService.LoadState();
+        using var dialog = new SettingsForm(state.Settings ?? new CopySettings());
+        if (ShowOnTop(dialog) != DialogResult.OK)
+        {
+            return;
+        }
+
+        state = _treeService.LoadState();
+        state.Settings = dialog.Result;
+        _treeService.SaveState(state);
+        ApplySettings(state.Settings);
+        OnTreeStatusMessage("⚙ 설정을 저장했어요");
+    }
+
     private void UpdateHeaderButtons()
     {
         if (TopMost)
@@ -630,6 +659,7 @@ public sealed class MainPopupForm : Form
         _toolTip.SetToolTip(_gitSyncButton, syncOn ? "새로고침" : string.Empty);
 
         SetButtonColors(_closeButton, NeutralBack, NeutralBorder, Color.FromArgb(248, 201, 201));
+        SetButtonColors(_settingsButton, NeutralBack, NeutralBorder);
     }
 
     private void OnTreeChanged()

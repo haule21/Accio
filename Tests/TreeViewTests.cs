@@ -51,4 +51,37 @@ public class TreeViewTests
         Assert.Equal("가", TextEncodings.Decode(bytes, encoding));
         Assert.Empty(TextEncodings.Detect(System.Text.Encoding.UTF8.GetBytes("가")).GetPreamble());
     }
+
+    [Fact]
+    public void Settings_DefaultsMatchProductDecision()
+    {
+        var settings = new Accio.Models.AppState().Settings;
+        Assert.True(settings.UseSeparatorComments);
+        Assert.False(settings.CopyOnDoubleClick);
+        Assert.True(settings.MultiSelect);
+        var old = System.Text.Json.JsonSerializer.Deserialize<Accio.Models.AppState>("{\"LastRootPath\":\"C:\\\\q\"}")!;
+        Assert.True(old.Settings.UseSeparatorComments);
+        Assert.True(old.Settings.MultiSelect);
+    }
+
+    [Fact]
+    public void CombinedQuery_WithoutSeparators_HasNoCommentHeader()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "accio-sep-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var a = Path.Combine(root, "a.sql");
+            var b = Path.Combine(root, "b.sql");
+            File.WriteAllText(a, "select 1;");
+            File.WriteAllText(b, "select 2;");
+            var service = new Accio.Services.OsGit.ClipboardService();
+            Assert.Equal("select 1;\n\nselect 2;", service.BuildCombinedQuery(new[] { a, b }, root, withSeparators: false));
+            Assert.Contains("-- [a.sql]", service.BuildCombinedQuery(new[] { a, b }, root));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
 }
