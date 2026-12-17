@@ -1,6 +1,7 @@
 # docs — 공통 문서
 
 - `GOALS_AND_ARCHITECTURE.md` : 목표와 설계 원칙
+- `GEEKNEWS.md` : GeekNews(Show GN) 게시용 제목·본문 초안. 기능이 바뀌면 같이 갱신
 - `INTERFACE_CONTRACT.md` : 폴더 간 인터페이스(모델, 서비스 시그니처). 바꾸면 반드시 갱신.
 
 ## 공통 규칙 (모든 폴더)
