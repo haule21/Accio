@@ -1,21 +1,28 @@
-# Worker 3: OS & Git Integration Agent (Accio)
+# Services/OsGit — 클립보드 · 되돌리기 · Git · OS
 
-## 참조 문서
-- `docs/GOALS_AND_ARCHITECTURE.md`
-- `docs/INTERFACE_CONTRACT.md`
+## 파일
+| 파일 | 역할 |
+| --- | --- |
+| `IQueryActionService.cs` | 액션 서비스 계약 |
+| `QueryActionService.cs` | 아래 서비스 조합 |
+| `ClipboardService.cs` | 여러 파일을 `-- [상대경로]` 주석 구분선으로 병합 (1개면 원문 그대로). 인코딩 자동 판별(BOM → UTF-8 엄격 → CP949). 클립보드 쓰기는 STA 스레드 보장. 원격 파일은 `QueryContent`로 읽고 상대경로는 `RemoteSources.TryGetRelativePath` |
+| `RevertService.cs` | Git 밖 파일의 백업/복원 (`%AppData%\Accio\backups\드라이브\경로`) |
+| `GitCliService.cs` | `git` CLI 호출: 작업 트리 확인, `checkout -- 파일`, pull/push |
+| `StartupRegistryService.cs` | `HKCU\...\Run` 자동 시작 등록/해제 |
 
-## 담당 파일
-- `Services/OsGit/ClipboardService.cs`
-- `Services/OsGit/GitCliService.cs`
-- `Services/OsGit/RevertService.cs`
-- `Services/OsGit/StartupRegistryService.cs`
+## 되돌리기 규칙
+- 파일이 Git 작업 트리 안이면 `git checkout -- 파일`, 아니면 백업에서 복원.
 
-## 구현 요구사항
-1. 외부 Git 라이브러리(`LibGit2Sharp` 등) 사용 금지. OS의 `git` CLI를 `Process.Start`로 비동기 호출한다.
-2. **클립보드 조합 (`BuildCombinedQuery`)**:
-   - 파일 원본 인코딩(UTF-8/EUC-KR)과 줄바꿈을 그대로 유지.
-   - 여러 파일 선택 시 각 쿼리 상단에 `-- ==========================================\n-- [상대경로]\n-- ==========================================` 주석 헤더를 붙여 병합.
-3. **되돌리기 (`RevertFileAsync`)**:
-   - Git 저장소 내부 파일이면 `git checkout -- <path>` 실행.
-   - Git 미연동 폴더면 최초 수정 직전 `%AppData%\Accio\backups`에 저장해둔 원본 파일로 복원.
-4. **시작프로그램**: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 레지스트리에 `Accio` 등록/해제 기능 제공.
+## 현재 상태 / 남은 일
+- `RevertService.EnsureBackupAsync`를 호출하는 곳이 없다 → Git 밖 파일은 백업이 없어 되돌리기가 실패한다. 간편 수정 저장 전에 호출하도록 연결 필요.
+- `SyncGitAsync`(pull)는 현재 UI에서 쓰지 않는다 (🔄는 원격 Git 주소 다시 읽기 전용).
+- `StartupRegistryService`는 UI 미연결.
+- 테스트: `Tests/OsGitTests.cs`
+
+## 공통 규칙 (모든 폴더)
+- 코드에 주석을 쓰지 않는다. 설명이 필요한 내용은 이 폴더의 `AGENT_PROMPT.md`에 적는다.
+- UI 문구는 한국어, 짧고 쉬운 말투("~해요")로 쓴다.
+- 빌드: `dotnet build Accio.csproj` / 테스트: `dotnet test Tests/Accio.Tests.csproj`
+- 배포 exe: `dotnet publish Accio.csproj -c Release -o publish` → `publish/Accio.exe` (단일 파일)
+- 실행 중인 Accio가 있으면 `bin/Debug` exe가 잠겨 빌드가 실패한다. 트레이 아이콘 우클릭 → 종료 후 빌드한다.
+- 작업이 끝나면 이 파일의 "현재 상태 / 남은 일"을 갱신한다.
