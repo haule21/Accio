@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Accio.Models;
 using Accio.Services.Core;
@@ -27,9 +30,15 @@ public sealed class QueryTreeView : TreeView
     private string _rootPath = string.Empty;
 
     public ContextMenuStrip NodeContextMenu { get; }
+    private readonly ContextMenuStrip _emptyAreaMenu;
     private readonly ToolStripMenuItem _quickEditMenuItem;
     private readonly ToolStripMenuItem _revertMenuItem;
     private readonly ToolStripMenuItem _hideMenuItem;
+
+    /// <summary>
+    /// 켜져 있으면 항목을 클릭해도 클립보드에 복사하지 않는다 (훑어보기 전용 모드).
+    /// </summary>
+    public bool CopyDisabled { get; set; }
 
     /// <summary>
     /// 상태바 등에 짧은 피드백 메시지를 표시하기 위한 이벤트. (예: "복사됨")
@@ -40,6 +49,14 @@ public sealed class QueryTreeView : TreeView
     /// 사용자가 우클릭 메뉴에서 "간편 수정"을 선택했을 때 발생. MainPopupForm이 QuickEditForm을 띄운다.
     /// </summary>
     public event Action<QueryNode>? QuickEditRequested;
+
+    /// <summary>
+    /// 빈 공간 우클릭 메뉴에서 "다른 폴더 선택..."을 눌렀을 때 발생. MainPopupForm이 폴더 선택 다이얼로그를 띄운다.
+    /// </summary>
+    public event Action? ChangeFolderRequested;
+
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr hWnd, string pszSubAppName, string? pszSubIdList);
 
     public QueryTreeView()
     {
@@ -74,14 +91,35 @@ public sealed class QueryTreeView : TreeView
 
             _hideMenuItem.Enabled = _selectedNodes.Count >= 1;
         };
-        ContextMenuStrip = NodeContextMenu;
+
+        // 빈 공간(항목이 없는 영역) 우클릭 메뉴: 탐색기로 열기 / 다른 폴더 선택.
+        _emptyAreaMenu = new ContextMenuStrip();
+        _emptyAreaMenu.Items.Add("탐색기에서 열기", null, (_, _) => OpenRootInExplorer());
+        _emptyAreaMenu.Items.Add("다른 폴더 선택...", null, (_, _) => ChangeFolderRequested?.Invoke());
+
+        // 기본 ContextMenuStrip은 지정하지 않고, MouseUp에서 클릭 위치에 따라 두 메뉴 중 하나를 직접 띄운다.
 
         DrawNode += QueryTreeView_DrawNode;
         NodeMouseClick += QueryTreeView_NodeMouseClick;
+        MouseUp += QueryTreeView_MouseUp;
         ItemDrag += QueryTreeView_ItemDrag;
         DragEnter += QueryTreeView_DragEnter;
         DragOver += QueryTreeView_DragOver;
         DragDrop += QueryTreeView_DragDrop;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        try
+        {
+            // 클래식 +/- 박스 대신 탐색기 스타일 쉐브론(화살표) 아이콘을 사용해 더 직관적으로 보이게 한다.
+            SetWindowTheme(Handle, "explorer", null);
+        }
+        catch
+        {
+            // 테마 적용 실패는 무시한다 (순수 시각적 개선일 뿐 기능에는 영향 없음).
+        }
     }
 
     /// <summary>
@@ -161,9 +199,45 @@ public sealed class QueryTreeView : TreeView
 
         Invalidate();
 
-        if (_selectedNodes.Count > 0)
+        if (!CopyDisabled && _selectedNodes.Count > 0)
         {
             CopySelectionToClipboard();
+        }
+    }
+
+    private void QueryTreeView_MouseUp(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Right)
+        {
+            return;
+        }
+
+        var hit = HitTest(e.Location);
+        if (hit.Node is not null)
+        {
+            NodeContextMenu.Show(this, e.Location);
+        }
+        else
+        {
+            _emptyAreaMenu.Show(this, e.Location);
+        }
+    }
+
+    private void OpenRootInExplorer()
+    {
+        if (string.IsNullOrEmpty(_rootPath) || !Directory.Exists(_rootPath))
+        {
+            StatusMessage?.Invoke("폴더가 아직 선택되지 않았습니다");
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_rootPath}\"") { UseShellExecute = true });
+        }
+        catch
+        {
+            StatusMessage?.Invoke("탐색기를 여는 데 실패했습니다");
         }
     }
 
@@ -225,7 +299,7 @@ public sealed class QueryTreeView : TreeView
 
         var combined = _actionService.BuildCombinedQuery(fullPaths, _rootPath);
         _actionService.CopyToClipboard(combined);
-        StatusMessage?.Invoke(fullPaths.Count == 1 ? "복사됨" : $"{fullPaths.Count}개 항목 복사됨");
+        StatusMessage?.Invoke(fullPaths.Count == 1 ? "✅ 클립보드에 복사됨" : $"✅ {fullPaths.Count}개 항목이 클립보드에 복사됨");
     }
 
     private void QueryTreeView_DrawNode(object? sender, DrawTreeNodeEventArgs e)
@@ -365,12 +439,24 @@ public sealed class QueryTreeView : TreeView
             return;
         }
 
-        foreach (var treeNode in _selectedNodes.ToList())
+        var toRemove = _selectedNodes.ToList();
+        foreach (var treeNode in toRemove)
         {
             var node = GetNode(treeNode);
             _treeService.HidePath(node.RelativePath);
         }
 
-        StatusMessage?.Invoke("목록에서 숨김 처리됨");
+        // HidePath는 state.json(메타데이터)만 바꿀 뿐 파일시스템 이벤트를 일으키지 않으므로
+        // FileSystemWatcher 기반의 TreeChanged가 발생하지 않는다. 그래서 트리를 다시 로드하지 않고
+        // 지금 선택된 노드를 화면에서 즉시 제거해야 "숨기기"가 바로 반영된다.
+        foreach (var treeNode in toRemove)
+        {
+            (treeNode.Parent?.Nodes ?? Nodes).Remove(treeNode);
+        }
+
+        _selectedNodes.Clear();
+        Invalidate();
+
+        StatusMessage?.Invoke(toRemove.Count == 1 ? "목록에서 숨김 처리됨" : $"{toRemove.Count}개 항목이 숨김 처리됨");
     }
 }

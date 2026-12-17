@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Accio.Controls;
 using Accio.Models;
@@ -10,7 +11,9 @@ namespace Accio.Forms;
 
 /// <summary>
 /// 트레이 상주형 소형 팝업 메인 창.
-/// 헤더(핀 고정/해제, 폴더 선택, Git 동기화, 닫기)와 QueryTreeView를 호스팅한다.
+/// 네이티브 타이틀바 없이(FormBorderStyle.None), 커스텀 헤더(핀 고정/해제, 폴더 선택,
+/// Git 동기화, 복사 잠금, 닫기)와 QueryTreeView를 호스팅한다.
+/// 헤더 드래그로 창 이동, 가장자리 드래그로 크기 조절을 직접 처리한다.
 /// 비즈니스 로직은 전부 IQueryTreeService / IQueryActionService에 위임한다.
 /// </summary>
 public sealed class MainPopupForm : Form
@@ -25,13 +28,40 @@ public sealed class MainPopupForm : Form
     private readonly Button _pinButton;
     private readonly Button _folderButton;
     private readonly Button _gitSyncButton;
+    private readonly Button _copyLockButton;
     private readonly Button _closeButton;
+    private readonly ToolTip _toolTip;
     private readonly Label _statusLabel;
     private readonly QueryTreeView _treeView;
     private readonly System.Windows.Forms.Timer _statusClearTimer;
+    private readonly System.Windows.Forms.Timer _statusFlashTimer;
+    private Font? _statusRegularFont;
+    private Font? _statusBoldFont;
+    private readonly Color _statusLabelDefaultBackColor = SystemColors.Control;
+    private static readonly Color CopyFlashColor = Color.FromArgb(198, 239, 206);
+
+    private const int ResizeBorderThickness = 4;
 
     private string _rootPath = string.Empty;
     private bool _isExiting;
+
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    private const int WM_NCLBUTTONDOWN = 0x00A1;
+    private const int WM_NCHITTEST = 0x0084;
+    private const int HTCAPTION = 2;
+    private const int HTLEFT = 10;
+    private const int HTRIGHT = 11;
+    private const int HTTOP = 12;
+    private const int HTTOPLEFT = 13;
+    private const int HTTOPRIGHT = 14;
+    private const int HTBOTTOM = 15;
+    private const int HTBOTTOMLEFT = 16;
+    private const int HTBOTTOMRIGHT = 17;
 
     public MainPopupForm(IQueryTreeService treeService, IQueryActionService actionService)
     {
@@ -39,28 +69,46 @@ public sealed class MainPopupForm : Form
         _actionService = actionService ?? throw new ArgumentNullException(nameof(actionService));
 
         Text = "Accio";
-        FormBorderStyle = FormBorderStyle.FixedToolWindow;
+        // 네이티브 타이틀바(윈도우 기본 헤더) 없이, 커스텀 헤더 패널 + 테두리 드래그만으로
+        // 이동/크기조절을 직접 처리한다 (WndProc의 WM_NCHITTEST 오버라이드, 아래 참고).
+        FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         Width = 360;
         Height = 480;
+        MinimumSize = new Size(260, 220);
+        Padding = new Padding(ResizeBorderThickness);
+        BackColor = Color.FromArgb(70, 70, 76); // 패딩 영역이 얇은 테두리(크기조절 손잡이)로 보이게 함
 
-        _headerPanel = new Panel { Dock = DockStyle.Top, Height = 36 };
+        _toolTip = new ToolTip { AutoPopDelay = 6000, InitialDelay = 300, ReshowDelay = 100 };
+
+        _headerPanel = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = SystemColors.ControlLight };
         _pinButton = new Button { Text = "📌", Width = 32, Dock = DockStyle.Left };
         _folderButton = new Button { Text = "📁", Width = 32, Dock = DockStyle.Left };
         _gitSyncButton = new Button { Text = "🔄", Width = 32, Dock = DockStyle.Left };
+        _copyLockButton = new Button { Text = "📋", Width = 32, Dock = DockStyle.Left };
         _closeButton = new Button { Text = "✕", Width = 32, Dock = DockStyle.Right };
 
         _pinButton.Click += PinButton_Click;
         _folderButton.Click += FolderButton_Click;
         _gitSyncButton.Click += GitSyncButton_Click;
+        _copyLockButton.Click += CopyLockButton_Click;
         _closeButton.Click += (_, _) => HideToTray();
+
+        _toolTip.SetToolTip(_pinButton, "창을 항상 다른 창 위에 고정합니다 (다시 누르면 해제)");
+        _toolTip.SetToolTip(_folderButton, "쿼리를 불러올 루트 폴더를 선택합니다");
+        _toolTip.SetToolTip(_gitSyncButton, "git pull로 현재 폴더를 원격 저장소의 최신 상태와 동기화합니다");
+        _toolTip.SetToolTip(_closeButton, "창을 닫지 않고 트레이로 숨깁니다 (트레이 아이콘을 더블클릭하면 다시 열림)");
 
         // Dock.Left 컨트롤은 추가 역순으로 배치되므로 순서에 유의
         _headerPanel.Controls.Add(_closeButton);
         _headerPanel.Controls.Add(_gitSyncButton);
+        _headerPanel.Controls.Add(_copyLockButton);
         _headerPanel.Controls.Add(_folderButton);
         _headerPanel.Controls.Add(_pinButton);
+
+        // 헤더 패널의 빈 배경(버튼이 아닌 영역)을 드래그하면 창이 이동한다.
+        _headerPanel.MouseDown += HeaderPanel_MouseDown;
 
         _statusLabel = new Label
         {
@@ -69,22 +117,36 @@ public sealed class MainPopupForm : Form
             TextAlign = ContentAlignment.MiddleLeft,
             Padding = new Padding(6, 0, 0, 0),
             Text = string.Empty,
+            BackColor = SystemColors.Control,
         };
+        _statusRegularFont = _statusLabel.Font;
+        _statusBoldFont = new Font(_statusRegularFont, FontStyle.Bold);
 
         _treeView = new QueryTreeView { Dock = DockStyle.Fill };
         _treeView.Initialize(_treeService, _actionService);
         _treeView.StatusMessage += OnTreeStatusMessage;
         _treeView.QuickEditRequested += OnQuickEditRequested;
+        _treeView.ChangeFolderRequested += () => FolderButton_Click(this, EventArgs.Empty);
 
         Controls.Add(_treeView);
         Controls.Add(_statusLabel);
         Controls.Add(_headerPanel);
+
+        UpdateCopyLockButtonAppearance();
 
         _statusClearTimer = new System.Windows.Forms.Timer { Interval = 2500 };
         _statusClearTimer.Tick += (_, _) =>
         {
             _statusLabel.Text = string.Empty;
             _statusClearTimer.Stop();
+        };
+
+        _statusFlashTimer = new System.Windows.Forms.Timer { Interval = 450 };
+        _statusFlashTimer.Tick += (_, _) =>
+        {
+            _statusLabel.BackColor = _statusLabelDefaultBackColor;
+            _statusLabel.Font = _statusRegularFont!;
+            _statusFlashTimer.Stop();
         };
 
         _trayMenu = new ContextMenuStrip();
@@ -174,6 +236,78 @@ public sealed class MainPopupForm : Form
         _treeService.SaveState(state);
     }
 
+    /// <summary>
+    /// 네이티브 타이틀바가 없는(FormBorderStyle.None) 창에서 가장자리(Padding 영역)를 잡아
+    /// 크기를 조절할 수 있게 한다. 헤더를 통한 이동은 <see cref="HeaderPanel_MouseDown"/>에서 처리한다.
+    /// </summary>
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_NCHITTEST)
+        {
+            var screenPoint = new Point(unchecked((short)(long)m.LParam), unchecked((short)((long)m.LParam >> 16)));
+            var p = PointToClient(screenPoint);
+
+            bool left = p.X <= ResizeBorderThickness;
+            bool right = p.X >= ClientSize.Width - ResizeBorderThickness;
+            bool top = p.Y <= ResizeBorderThickness;
+            bool bottom = p.Y >= ClientSize.Height - ResizeBorderThickness;
+
+            int? hit = (top, left, right, bottom) switch
+            {
+                (true, true, _, _) => HTTOPLEFT,
+                (true, _, true, _) => HTTOPRIGHT,
+                (_, true, _, true) => HTBOTTOMLEFT,
+                (_, _, true, true) => HTBOTTOMRIGHT,
+                (_, true, _, _) => HTLEFT,
+                (_, _, true, _) => HTRIGHT,
+                (true, _, _, _) => HTTOP,
+                (_, _, _, true) => HTBOTTOM,
+                _ => null,
+            };
+
+            if (hit is { } code)
+            {
+                m.Result = (IntPtr)code;
+                return;
+            }
+        }
+
+        base.WndProc(ref m);
+    }
+
+    /// <summary>
+    /// 헤더 패널의 빈 배경(버튼 위가 아닌 곳)을 눌러 드래그하면 창이 이동하도록 한다.
+    /// 버튼은 별도의 자식 핸들이라 이 핸들러와 간섭 없이 각자 클릭을 받는다.
+    /// </summary>
+    private void HeaderPanel_MouseDown(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left)
+        {
+            return;
+        }
+
+        ReleaseCapture();
+        SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
+    }
+
+    private void CopyLockButton_Click(object? sender, EventArgs e)
+    {
+        _treeView.CopyDisabled = !_treeView.CopyDisabled;
+        UpdateCopyLockButtonAppearance();
+        ShowStatus(_treeView.CopyDisabled ? "🔒 복사 비활성화됨 (클릭해도 복사 안 됨)" : "📋 복사 다시 활성화됨");
+    }
+
+    private void UpdateCopyLockButtonAppearance()
+    {
+        _copyLockButton.Text = _treeView.CopyDisabled ? "🔒" : "📋";
+        _copyLockButton.BackColor = _treeView.CopyDisabled ? Color.FromArgb(255, 190, 190) : SystemColors.Control;
+        _toolTip.SetToolTip(
+            _copyLockButton,
+            _treeView.CopyDisabled
+                ? "복사 잠금 해제 (다시 누르면 클릭 시 복사가 동작합니다)"
+                : "클릭해도 클립보드에 복사되지 않도록 잠급니다 (훑어보기 전용)");
+    }
+
     private void PinButton_Click(object? sender, EventArgs e)
     {
         TopMost = !TopMost;
@@ -257,6 +391,16 @@ public sealed class MainPopupForm : Form
     private void ShowStatus(string message)
     {
         _statusLabel.Text = message;
+
+        // 복사 관련 피드백은 잠깐 배경을 초록색으로 강조하고 굵게 표시해 더 눈에 띄게 한다.
+        if (message.Contains("복사"))
+        {
+            _statusLabel.BackColor = CopyFlashColor;
+            _statusLabel.Font = _statusBoldFont!;
+            _statusFlashTimer.Stop();
+            _statusFlashTimer.Start();
+        }
+
         _statusClearTimer.Stop();
         _statusClearTimer.Start();
     }
@@ -274,6 +418,9 @@ public sealed class MainPopupForm : Form
             _treeService.TreeChanged -= OnTreeChanged;
             _notifyIcon.Dispose();
             _statusClearTimer.Dispose();
+            _statusFlashTimer.Dispose();
+            _statusBoldFont?.Dispose();
+            _toolTip.Dispose();
         }
         base.Dispose(disposing);
     }
