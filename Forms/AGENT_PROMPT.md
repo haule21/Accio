@@ -13,6 +13,7 @@
 - `FormBorderStyle.None`, `MaximizeBox=false`. 가장자리 4px = 크기 조절(`WM_NCHITTEST`).
 - 맨 위 타이틀 바(`CreateTitleBar`, 보라 `TitleBack`): 왼쪽 앱 아이콘(20px) + "Accio", 오른쪽 ✕ 닫기(마우스 올리면 빨강). 닫기 = `HideToTray`(트레이에서 계속 실행, 세션당 첫 번째만 풍선 안내). 그 외에는 **창 이동만** 한다(드래그 → `WM_NCLBUTTONDOWN`/`HTCAPTION`). 다른 버튼·메뉴·더블클릭 동작을 넣지 않는다.
 - 그 아래 버튼 헤더: 빈 곳 드래그도 창 이동.
+- 그 아래 검색창(`CreateSearchBar`): 입력 후 200ms 뒤 `QueryTreeView.ApplyFilter`. Esc = 지우기, Enter/↓ = 첫 결과로 이동, Ctrl+F = 검색창으로(`ProcessCmdKey`). 결과 수는 상태바. 폴더/주소를 바꾸면(`SetSource`) 검색어 초기화.
 - 타이틀 바 ✕ = 닫기(트레이로 숨김). 트레이 더블클릭 = 복원, 트레이 우클릭 > 종료 = 실제 종료.
 - 헤더 버튼(`CreateHeaderButton`, 색은 `UpdateHeaderButtons`에서 상태에 따라 지정):
   | 버튼 | 꺼짐 | 켜짐 |

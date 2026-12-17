@@ -32,6 +32,8 @@ public sealed class MainPopupForm : Form
     private readonly ToolTip _toolTip;
     private readonly Label _statusLabel;
     private readonly QueryTreeView _treeView;
+    private readonly TextBox _searchBox;
+    private readonly System.Windows.Forms.Timer _searchTimer = new() { Interval = 200 };
     private readonly System.Windows.Forms.Timer _statusClearTimer;
     private readonly System.Windows.Forms.Timer _statusFlashTimer;
     private Font? _statusRegularFont;
@@ -146,6 +148,8 @@ public sealed class MainPopupForm : Form
 
         Controls.Add(_treeView);
         Controls.Add(_statusLabel);
+        _searchBox = new TextBox();
+        Controls.Add(CreateSearchBar(_searchBox));
         Controls.Add(_headerPanel);
         Controls.Add(_titlePanel);
 
@@ -466,8 +470,71 @@ public sealed class MainPopupForm : Form
         }
     }
 
+    private Panel CreateSearchBar(TextBox box)
+    {
+        var panel = new Panel { Dock = DockStyle.Top, Height = 30, Padding = new Padding(6, 4, 6, 4), BackColor = SystemColors.Window };
+        box.Dock = DockStyle.Fill;
+        box.BorderStyle = BorderStyle.FixedSingle;
+        box.PlaceholderText = "🔍 파일 이름 검색  (Ctrl+F)";
+        box.TextChanged += (_, _) =>
+        {
+            _searchTimer.Stop();
+            _searchTimer.Start();
+        };
+        _searchTimer.Tick += (_, _) =>
+        {
+            _searchTimer.Stop();
+            RunSearch();
+        };
+        box.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Escape)
+            {
+                box.Clear();
+                _searchTimer.Stop();
+                RunSearch();
+                e.SuppressKeyPress = true;
+            }
+            else if (e.KeyCode is Keys.Enter or Keys.Down)
+            {
+                _searchTimer.Stop();
+                RunSearch();
+                if (_treeView.SelectFirstMatch())
+                {
+                    _treeView.Focus();
+                }
+                e.SuppressKeyPress = true;
+            }
+        };
+        panel.Controls.Add(box);
+        return panel;
+    }
+
+    private void RunSearch()
+    {
+        var count = _treeView.ApplyFilter(_searchBox.Text);
+        if (_treeView.IsFiltering)
+        {
+            OnTreeStatusMessage(count > 0 ? $"🔍 {count}개 찾음 · Enter로 이동, Esc로 지우기" : "🔍 찾는 파일이 없어요");
+        }
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == (Keys.Control | Keys.F))
+        {
+            _searchBox.Focus();
+            _searchBox.SelectAll();
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
     private void SetSource(string rootPath, string? address)
     {
+        _searchBox.Clear();
+        _searchTimer.Stop();
+        _treeView.ApplyFilter(string.Empty);
         _rootPath = rootPath;
         _sourceAddress = address;
         _treeView.SourceAddress = address;
