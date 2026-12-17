@@ -187,7 +187,7 @@ public sealed class MainPopupForm : Form
             Bounds = new Rectangle(wb.X, wb.Y, wb.Width, wb.Height);
         }
 
-        UpdateSyncButtonTooltip();
+        UpdateSyncButtonState();
         if (!string.IsNullOrEmpty(_rootPath))
         {
             _ = ReloadTreeAsync(showErrorDialog: false);
@@ -344,7 +344,7 @@ public sealed class MainPopupForm : Form
         {
             _rootPath = dialog.SelectedPath;
             SaveCurrentState();
-            UpdateSyncButtonTooltip();
+            UpdateSyncButtonState();
             _ = ReloadTreeAsync(showErrorDialog: true);
         }
     }
@@ -364,7 +364,7 @@ public sealed class MainPopupForm : Form
         var previous = _rootPath;
         var source = form.Source;
         _rootPath = QueryContent.IsRemote(source) ? source.TrimEnd('/') : Path.GetFullPath(source);
-        UpdateSyncButtonTooltip();
+        UpdateSyncButtonState();
 
         if (await ReloadTreeAsync(showErrorDialog: true))
         {
@@ -373,22 +373,24 @@ public sealed class MainPopupForm : Form
         else
         {
             _rootPath = previous;
-            UpdateSyncButtonTooltip();
+            UpdateSyncButtonState();
         }
     }
 
-    private void UpdateSyncButtonTooltip()
+    /// <summary>
+    /// 🔄 버튼은 Git 주소로 연결했을 때만 켠다 (원격에서 다시 읽기).
+    /// 로컬/드라이브 폴더를 선택한 경우에는 git pull을 쓰지 않으므로 비활성화한다.
+    /// </summary>
+    private void UpdateSyncButtonState()
     {
-        _toolTip.SetToolTip(
-            _gitSyncButton,
-            QueryContent.IsRemote(_rootPath)
-                ? "원격 Git 저장소에서 폴더 구조와 내용을 다시 읽어옵니다"
-                : "git pull로 현재 폴더를 원격 저장소의 최신 상태와 동기화합니다");
+        var remote = QueryContent.IsRemote(_rootPath);
+        _gitSyncButton.Enabled = remote;
+        _toolTip.SetToolTip(_gitSyncButton, remote ? "원격 Git 저장소에서 폴더 구조와 내용을 다시 읽어옵니다" : string.Empty);
     }
 
     private async void GitSyncButton_Click(object? sender, EventArgs e)
     {
-        if (string.IsNullOrEmpty(_rootPath))
+        if (!QueryContent.IsRemote(_rootPath))
         {
             return;
         }
@@ -396,22 +398,15 @@ public sealed class MainPopupForm : Form
         _gitSyncButton.Enabled = false;
         try
         {
-            if (QueryContent.IsRemote(_rootPath))
+            RemoteRepositoryClient.ClearCache();
+            if (await ReloadTreeAsync(showErrorDialog: false))
             {
-                RemoteRepositoryClient.ClearCache();
-                if (await ReloadTreeAsync(showErrorDialog: false))
-                {
-                    ShowStatus("🔄 원격 저장소에서 다시 읽어왔습니다");
-                }
-                return;
+                ShowStatus("🔄 원격 저장소에서 다시 읽어왔습니다");
             }
-
-            var (success, message) = await _actionService.SyncGitAsync(_rootPath);
-            ShowStatus(message);
         }
         finally
         {
-            _gitSyncButton.Enabled = true;
+            UpdateSyncButtonState();
         }
     }
 
