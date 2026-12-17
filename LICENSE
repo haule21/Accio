@@ -1,0 +1,84 @@
+Accio Non-Commercial, No-Derivatives Source-Available License
+Version 1.0
+
+Copyright (c) 2026 haule21. All rights reserved.
+
+This is a custom, non-standard license. It is NOT an OSI-approved open
+source license, and it is NOT the MIT License, despite living in a public
+GitHub repository. The source code is published here so that people can
+read it, run it for themselves, and learn from it — not so that it (or
+anything substantially similar to it) can be reused, rebranded, or sold.
+
+1. Definitions
+   "Software" means the source code, object code, binaries, documentation,
+   and other files contained in this repository.
+   "You" means any individual or entity exercising permissions granted by
+   this License.
+
+2. Grant of Rights (Permitted Uses)
+   Subject to the restrictions below, You are permitted, free of charge, to:
+   a) View, read, and study the Software's source code.
+   b) Download, build, and run the Software for your own personal,
+      private, non-commercial use.
+   c) Fork or clone this repository on GitHub solely for the purposes of
+      (a) and (b), or to submit bug reports, bug fixes, and improvements
+      back to this project via pull requests.
+
+3. Restrictions (Prohibited Uses)
+   Unless you have obtained prior written permission from the copyright
+   holder, You may NOT:
+   a) Use the Software, in whole or in part, for any commercial purpose,
+      including but not limited to selling it, bundling it into a paid
+      product or service, or using it to provide a paid service to others.
+   b) Copy, extract, or reuse any portion of the Software's source code in
+      any other project, product, or service — commercial or
+      non-commercial.
+   c) Create, publish, or distribute a derivative work, fork, port,
+      reimplementation, or any software that is substantially similar to
+      the Software (in design, feature set, or user experience), whether
+      or not any original source code is copied, for any purpose
+      (commercial or non-commercial), without prior written permission
+      from the copyright holder.
+   d) Remove or alter any copyright, trademark, or attribution notices
+      contained in the Software.
+   e) Sublicense, rent, lease, or otherwise transfer any of the rights
+      granted under this License to any third party.
+
+4. No Warranty
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+   OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
+   NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM,
+   DAMAGES, OR OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.
+
+5. Termination
+   Any violation of the restrictions in Section 3 automatically and
+   immediately terminates all rights granted to You under this License.
+
+6. Contact
+   For commercial licensing inquiries or permission requests, please open
+   an issue on this repository or contact the copyright holder via GitHub
+   (@haule21).
+
+------------------------------------------------------------------------
+(비공식 한글 요약 — 법적 효력은 위 영문 본문이 우선합니다)
+
+이 라이선스는 MIT 라이선스가 아닙니다. 코드를 공개하는 이유는 "읽고
+배우고 개인적으로 써보라"는 것이지, "복사해서 상업적으로 쓰거나
+비슷하게라도 다시 만들어도 된다"는 뜻이 아닙니다.
+
+허용:
+- 소스코드를 읽고 공부하는 것
+- 직접 빌드해서 개인적/비상업적으로 사용하는 것
+- 버그 수정이나 개선 사항을 Pull Request로 기여하는 것
+
+금지 (저작권자의 사전 서면 허락 없이는):
+- 상업적 목적으로 이 소프트웨어(또는 그 일부)를 사용/판매/서비스에 포함
+- 소스코드 일부라도 다른 프로젝트에 복사/재사용
+- 코드를 베끼지 않았더라도, 기능/구조/사용자 경험이 실질적으로
+  비슷한 소프트웨어를 만들어 배포하는 것 (상업적이든 비상업적이든)
+- 저작권 표시 삭제/변경, 재라이선스, 제3자에게 권리 양도
+
+이 라이선스는 변호사의 법률 자문 없이 작성된 비표준 문서입니다. 실제
+법적 분쟁 시 집행 가능성을 높이려면 변호사의 검토를 받는 것을
+권장합니다.

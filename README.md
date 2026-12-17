@@ -65,3 +65,13 @@ Claude Desktop, Cursor 등 MCP를 지원하는 AI 툴 설정 파일에 아래처
 | `Services/OsGit/AGENT_PROMPT.md` | [Worker 3] OS & Git |
 | `Mcp/AGENT_PROMPT.md` | [Worker 4] MCP Server |
 | `.github/AGENT_PROMPT.md` | [Worker 5] Build & Release |
+
+---
+
+## 📄 라이선스
+
+이 프로젝트는 **MIT 라이선스가 아닙니다.** 소스코드는 읽고 배우고 개인적으로 빌드해서
+쓰라고 공개한 것이며, **상업적 이용은 전면 금지**되고, **코드를 복사하지 않았더라도
+기능/구조가 실질적으로 비슷한 소프트웨어를 만들어 배포하는 것도 금지**됩니다.
+자세한 조건은 [`LICENSE`](./LICENSE) 파일을 확인해 주세요. 상업적 이용이나 재배포
+관련 문의는 이 저장소에 Issue를 남겨주세요.
