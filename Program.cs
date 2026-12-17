@@ -8,23 +8,15 @@ namespace Accio
 {
     internal static class Program
     {
-        // NOTE: Main is intentionally synchronous (not `async Task Main`).
-        // Mixing an async entry point with [STAThread] is unreliable on .NET --
-        // the apartment state set for the synthesized wrapper can be lost before
-        // WinForms creates its first window handle, which is what produced:
-        //   "DragDrop을 등록하지 못했습니다. ... 현재 스레드를 STA ... 설정해야 합니다."
-        // Keeping Main synchronous and only awaiting internally (via GetAwaiter().GetResult())
-        // guarantees the thread that runs Main stays STA for the whole process lifetime.
         [STAThread]
         private static void Main(string[] args)
         {
             bool isMcpMode = args != null && Array.Exists(args, a => string.Equals(a, "--mcp", StringComparison.OrdinalIgnoreCase));
 
-            // IQueryTreeService / IQueryActionService are implemented by Worker 1 (FileTreeService)
-            // and Worker 3 (QueryActionService) respectively. Both GUI and MCP modes share the same
-            // instances so custom order / hidden-path state stays consistent.
             IQueryTreeService treeService = new FileTreeService();
             IQueryActionService actionService = new QueryActionService();
+
+            Accio.Services.Core.RemoteSources.AllowInteractive = !isMcpMode;
 
             if (isMcpMode)
             {
@@ -34,12 +26,99 @@ namespace Accio
                 return;
             }
 
-            // TODO(Worker 2): Forms.MainPopupForm is being implemented by another worker.
-            // This branch intentionally only references it; it may not compile until that
-            // worker's file lands, per this agent's instructions.
+            using var instance = SingleInstance.TakeOver();
+
             System.Windows.Forms.Application.EnableVisualStyles();
             System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
-            System.Windows.Forms.Application.Run(new Forms.MainPopupForm(treeService, actionService));
+            System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.CatchException);
+            System.Windows.Forms.Application.ThreadException += (_, e) =>
+                System.Windows.Forms.MessageBox.Show("작업 중 문제가 생겼어요.\n\n" + e.Exception.Message, "Accio", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Warning);
+            var form = new Forms.MainPopupForm(treeService, actionService);
+            instance.ListenForShutdown(form.RequestExit);
+            System.Windows.Forms.Application.Run(form);
+        }
+    }
+
+    internal sealed class SingleInstance : IDisposable
+    {
+        private const string MutexName = @"Local\Accio.Gui.Instance";
+        private const string ShutdownEventName = @"Local\Accio.Gui.Shutdown";
+
+        private readonly System.Threading.Mutex _mutex;
+        private readonly System.Threading.EventWaitHandle _shutdown;
+        private readonly System.Threading.EventWaitHandle _stopListening = new(false, System.Threading.EventResetMode.ManualReset);
+        private bool _owned;
+
+        private SingleInstance(System.Threading.Mutex mutex, System.Threading.EventWaitHandle shutdown)
+        {
+            _mutex = mutex;
+            _shutdown = shutdown;
+        }
+
+        public static SingleInstance TakeOver()
+        {
+            var mutex = new System.Threading.Mutex(false, MutexName);
+            var shutdown = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, ShutdownEventName);
+            var instance = new SingleInstance(mutex, shutdown);
+
+            if (!instance.TryAcquire(TimeSpan.Zero))
+            {
+                shutdown.Set();
+                if (!instance.TryAcquire(TimeSpan.FromSeconds(8)))
+                {
+                    Console.Error.WriteLine("[Accio] 이전 실행 중인 Accio가 응답하지 않아 함께 실행합니다.");
+                }
+            }
+
+            shutdown.Reset();
+            return instance;
+        }
+
+        private bool TryAcquire(TimeSpan timeout)
+        {
+            try
+            {
+                _owned = _mutex.WaitOne(timeout);
+            }
+            catch (System.Threading.AbandonedMutexException)
+            {
+                _owned = true;
+            }
+            return _owned;
+        }
+
+        public void ListenForShutdown(Action onShutdown)
+        {
+            var thread = new System.Threading.Thread(() =>
+            {
+                var index = System.Threading.WaitHandle.WaitAny(new System.Threading.WaitHandle[] { _shutdown, _stopListening });
+                if (index == 0)
+                {
+                    onShutdown();
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "Accio.SingleInstance",
+            };
+            thread.Start();
+        }
+
+        public void Dispose()
+        {
+            _stopListening.Set();
+            if (_owned)
+            {
+                try
+                {
+                    _mutex.ReleaseMutex();
+                }
+                catch (ApplicationException)
+                {
+                }
+            }
+            _mutex.Dispose();
+            _shutdown.Dispose();
         }
     }
 }

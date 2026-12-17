@@ -3,13 +3,10 @@ using System.IO;
 using System.Text;
 using System.Windows.Forms;
 using Accio.Models;
+using Accio.Services.Core;
 
 namespace Accio.Forms;
 
-/// <summary>
-/// 선택한 쿼리 파일의 내용을 빠르게 열람/수정하기 위한 소형 다이얼로그.
-/// 트리 구조/상태 관리는 담당하지 않으며, 대상 파일의 원본 인코딩을 보존하여 그대로 읽고 쓴다.
-/// </summary>
 public sealed class QuickEditForm : Form
 {
     private readonly QueryNode _node;
@@ -24,6 +21,7 @@ public sealed class QuickEditForm : Form
         _node = node ?? throw new ArgumentNullException(nameof(node));
 
         Text = $"간편 수정 - {node.Name}";
+        Icon = AppIcon.Load(SystemInformation.SmallIconSize);
         StartPosition = FormStartPosition.CenterParent;
         Width = 560;
         Height = 420;
@@ -79,8 +77,9 @@ public sealed class QuickEditForm : Form
     {
         try
         {
-            _encoding = DetectEncoding(_node.FullPath);
-            _editor.Text = File.ReadAllText(_node.FullPath, _encoding);
+            var bytes = File.ReadAllBytes(_node.FullPath);
+            _encoding = TextEncodings.Detect(bytes);
+            _editor.Text = TextEncodings.Decode(bytes, _encoding);
         }
         catch (Exception ex)
         {
@@ -103,10 +102,4 @@ public sealed class QuickEditForm : Form
         }
     }
 
-    private static Encoding DetectEncoding(string fullPath)
-    {
-        using var reader = new StreamReader(fullPath, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        reader.Peek();
-        return reader.CurrentEncoding;
-    }
 }

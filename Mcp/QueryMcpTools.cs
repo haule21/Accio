@@ -9,12 +9,6 @@ using Accio.Services.OsGit;
 
 namespace Accio.Mcp
 {
-    /// <summary>
-    /// Implements the three Accio MCP tools (list_query_tree, get_queries, search_queries)
-    /// on top of the shared Worker 1 / Worker 3 services, so the MCP server sees exactly the
-    /// same tree, custom order and hidden-path state as the WinForms GUI.
-    /// IMPORTANT: never use Console.WriteLine here (stdio transport). Use Console.Error only.
-    /// </summary>
     public sealed class QueryMcpTools
     {
         private readonly IQueryTreeService _treeService;
@@ -36,7 +30,6 @@ namespace Accio.Mcp
             return state.LastRootPath;
         }
 
-        /// <summary>list_query_tree: returns the full query tree for the currently configured root.</summary>
         public JsonNode ListQueryTree()
         {
             var rootPath = ResolveRootPath();
@@ -44,16 +37,31 @@ namespace Accio.Mcp
             return NodeToJson(tree);
         }
 
-        /// <summary>get_queries(paths[]): returns the combined, comment-delimited content for the given relative paths.</summary>
         public string GetQueries(IEnumerable<string> relativePaths)
         {
             if (relativePaths == null) throw new ArgumentNullException(nameof(relativePaths));
             var rootPath = ResolveRootPath();
 
-            var fullPaths = relativePaths
-                .Where(p => !string.IsNullOrWhiteSpace(p))
-                .Select(p => Path.GetFullPath(Path.Combine(rootPath, p)))
-                .ToList();
+            List<string> fullPaths;
+            if (QueryContent.IsRemote(rootPath))
+            {
+                var byRelPath = new Dictionary<string, string>(StringComparer.Ordinal);
+                CollectFiles(_treeService.LoadTree(rootPath), byRelPath);
+                fullPaths = relativePaths
+                    .Where(p => !string.IsNullOrWhiteSpace(p))
+                    .Select(p => p.Replace('\\', '/').Trim('/'))
+                    .Select(p => byRelPath.TryGetValue(p, out var url)
+                        ? url
+                        : throw new ArgumentException($"Path not found in remote repository: {p}", nameof(relativePaths)))
+                    .ToList();
+            }
+            else
+            {
+                fullPaths = relativePaths
+                    .Where(p => !string.IsNullOrWhiteSpace(p))
+                    .Select(p => Path.GetFullPath(Path.Combine(rootPath, p)))
+                    .ToList();
+            }
 
             if (fullPaths.Count == 0)
             {
@@ -63,10 +71,6 @@ namespace Accio.Mcp
             return _actionService.BuildCombinedQuery(fullPaths, rootPath);
         }
 
-        /// <summary>
-        /// search_queries(keyword): searches file/folder names and file contents under the current
-        /// root (local disk or UNC share) and returns matching relative paths.
-        /// </summary>
         public JsonArray SearchQueries(string keyword)
         {
             if (string.IsNullOrWhiteSpace(keyword))
@@ -104,9 +108,9 @@ namespace Accio.Mcp
             bool contentMatch = false;
             try
             {
-                if (!nameMatch && File.Exists(node.FullPath))
+                if (!nameMatch && (QueryContent.IsRemote(node.FullPath) || File.Exists(node.FullPath)))
                 {
-                    var text = File.ReadAllText(node.FullPath);
+                    var text = System.Text.Encoding.UTF8.GetString(QueryContent.ReadAllBytes(node.FullPath));
                     contentMatch = text.Contains(keyword, StringComparison.OrdinalIgnoreCase);
                 }
             }
@@ -124,6 +128,19 @@ namespace Accio.Mcp
                     ["matchType"] = nameMatch ? "name" : "content"
                 };
                 results.Add(entry);
+            }
+        }
+
+        private static void CollectFiles(QueryNode node, Dictionary<string, string> byRelPath)
+        {
+            if (!node.IsDirectory)
+            {
+                byRelPath[node.RelativePath] = node.FullPath;
+                return;
+            }
+            foreach (var child in node.Children)
+            {
+                CollectFiles(child, byRelPath);
             }
         }
 

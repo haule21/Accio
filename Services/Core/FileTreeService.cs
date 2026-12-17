@@ -2,16 +2,10 @@ using Accio.Models;
 
 namespace Accio.Services.Core;
 
-/// <summary>
-/// 지정 폴더 아래의 .sql / .txt 파일을 트리로 구성하고,
-/// 사용자 지정 순서 / 숨김 상태를 AppState와 연동하며,
-/// FileSystemWatcher로 변경을 감지해 디바운싱된 TreeChanged 이벤트를 발행한다.
-/// </summary>
 public class FileTreeService : IQueryTreeService, IDisposable
 {
-    private static readonly string[] AllowedExtensions =
+    public static readonly IReadOnlyList<string> AllowedExtensions = new[]
     {
-        // 사람이 읽을 수 있는 텍스트/스크립트 계열 확장자만 트리에 노출한다 (바이너리 파일 제외).
         ".sql", ".txt", ".md", ".csv", ".json", ".xml", ".yml", ".yaml",
         ".ini", ".cfg", ".conf", ".log", ".ps1", ".bat", ".cmd", ".sh", ".py",
     };
@@ -36,6 +30,11 @@ public class FileTreeService : IQueryTreeService, IDisposable
 
     public QueryNode LoadTree(string rootPath)
     {
+        if (RemoteSources.IsRemote(rootPath))
+        {
+            return LoadRemoteTree(rootPath);
+        }
+
         rootPath = Path.GetFullPath(rootPath);
         EnsureWatcher(rootPath);
 
@@ -109,7 +108,6 @@ public class FileTreeService : IQueryTreeService, IDisposable
             };
             BuildChildren(childNode, dirPath, rootPath, state);
 
-            // 숨김/제외로 인해 내용이 없는 디렉터리도 트리에는 표시한다 (빈 폴더 허용).
             entries.Add(childNode);
         }
 
@@ -140,6 +138,83 @@ public class FileTreeService : IQueryTreeService, IDisposable
         parent.Children = SortByCustomOrder(entries, parentRelPath, state);
     }
 
+    private QueryNode LoadRemoteTree(string rootUrl)
+    {
+        _watcher?.Dispose();
+        _watcher = null;
+        _watchedRootPath = null;
+
+        var tree = RemoteSources.ListTree(rootUrl);
+        var state = _stateManager.LoadState();
+        var rootNode = new QueryNode
+        {
+            Name = tree.RootName,
+            RelativePath = string.Empty,
+            FullPath = rootUrl,
+            IsDirectory = true,
+        };
+
+        var nodes = new Dictionary<string, QueryNode>(StringComparer.Ordinal) { [string.Empty] = rootNode };
+        var urls = tree.Entries.ToDictionary(e => e.RelativePath, e => e.FullPath, StringComparer.Ordinal);
+
+        QueryNode? EnsureNode(string relPath, bool isDirectory)
+        {
+            if (nodes.TryGetValue(relPath, out var existing))
+            {
+                return existing;
+            }
+
+            var slash = relPath.LastIndexOf('/');
+            var parentRel = slash < 0 ? string.Empty : relPath[..slash];
+            var name = slash < 0 ? relPath : relPath[(slash + 1)..];
+
+            if ((isDirectory && IsHiddenFolderName(name)) || state.HiddenPaths.Contains(relPath))
+            {
+                return null;
+            }
+
+            var parent = EnsureNode(parentRel, isDirectory: true);
+            if (parent is null)
+            {
+                return null;
+            }
+
+            var node = new QueryNode
+            {
+                Name = name,
+                RelativePath = relPath,
+                FullPath = urls.TryGetValue(relPath, out var url) ? url : rootUrl,
+                IsDirectory = isDirectory,
+            };
+            parent.Children.Add(node);
+            nodes[relPath] = node;
+            return node;
+        }
+
+        foreach (var entry in tree.Entries)
+        {
+            if (!entry.IsDirectory
+                && !AllowedExtensions.Contains(Path.GetExtension(entry.RelativePath), StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            EnsureNode(entry.RelativePath, entry.IsDirectory);
+        }
+
+        SortRecursively(rootNode, state);
+        return rootNode;
+    }
+
+    private static void SortRecursively(QueryNode node, AppState state)
+    {
+        node.Children = SortByCustomOrder(node.Children, node.RelativePath, state);
+        foreach (var child in node.Children.Where(c => c.IsDirectory))
+        {
+            SortRecursively(child, state);
+        }
+    }
+
     private static List<QueryNode> SortByCustomOrder(List<QueryNode> entries, string parentRelPath, AppState state)
     {
         var alphabetical = entries
@@ -162,7 +237,6 @@ public class FileTreeService : IQueryTreeService, IDisposable
             }
         }
 
-        // 신규 파일(CustomOrder에 없던 항목)은 맨 뒤에 알파벳 순으로 배치한다.
         result.AddRange(alphabetical.Where(e => byName.ContainsKey(e.Name)));
 
         return result;

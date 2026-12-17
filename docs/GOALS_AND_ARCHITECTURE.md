@@ -1,14 +1,19 @@
-# Accio 공통 목표 및 아키텍처
+# Accio 목표와 아키텍처
 
-## 1. 프로젝트 목표
-DB 유지보수 쿼리(.sql, .txt)를 트리 구조로 관리하고, 클릭 한 번으로 클립보드에 복사해 바로 붙여넣을 수 있는 초경량 Windows 트레이 팝업 앱 + MCP 서버(**Accio**)를 개발한다.
+## 목표
+DB 유지보수 쿼리를 폴더 트리로 보여주고 클릭 한 번으로 복사하는 초경량 Windows 트레이 팝업 + MCP 서버.
 
-## 2. 핵심 설계 원칙
-1. **단일 EXE 듀얼 모드**: C# (.NET 8) WinForms 기반 단일 실행 파일(`Accio.exe`).
-   - 기본 실행: 소형 팝업 GUI + 트레이 상주
-   - `--mcp` 인자 실행: GUI 없이 `stdio` 기반 MCP 서버로 동작
-2. **OS 내장 기능 우선**: 외부 무거운 라이브러리(Electron, LibGit2Sharp 등) 배제. Windows API(`TopMost`, `NotifyIcon`, `FileSystemWatcher`, `Clipboard`, `git` CLI) 적극 활용.
-3. **데이터와 파일시스템 분리**:
-   - 실제 쿼리 파일은 로컬/공유폴더/Git 저장소 원본 유지 (IDE 수정 시 즉시 반영).
-   - 커스텀 순서, 숨김(논리 삭제) 목록, 창 위치/핀 상태는 `%AppData%\Accio\state.json`에 별도 저장.
-4. **원본 포맷 무손실**: 다중 선택(Ctrl/Shift) 복사 시 들여쓰기·줄바꿈·인코딩을 유지하며 주석 구분선으로만 병합.
+## 설계 원칙
+1. 단일 exe 두 모드: 기본 = 창(트레이 상주, 하나만 실행), `--mcp` = stdio MCP 서버.
+2. OS 기능 우선: WinForms, `NotifyIcon`, `FileSystemWatcher`, 클립보드, `git` CLI. 무거운 외부 라이브러리 배제.
+3. 원본은 그대로: 쿼리 파일은 로컬/공유폴더/동기화 폴더/Git 저장소 원본을 그대로 읽는다. 순서·숨김·창 상태만 `%AppData%\Accio\state.json`.
+4. 원본 포맷 무손실 복사: 다중 선택 시 들여쓰기·줄바꿈·인코딩 유지, 주석 구분선으로만 병합.
+5. 인증을 직접 하지 않는다: PC에 로그인된 Git / OneDrive / Google Drive를 그대로 쓴다. API 키·OAuth 없음.
+6. 응답 없는 경로에서 멈추지 않는다: 트리 읽기는 백그라운드, UI 스레드 경로 확인은 시간 제한.
+
+## 소스 종류
+| 소스 | 읽는 방법 | 쓰기 |
+| --- | --- | --- |
+| 로컬 / UNC 폴더 | 파일 시스템 + 변경 감시 | 간편 수정 가능 |
+| Teams·SharePoint·OneDrive·Google Drive | PC 동기화 폴더로 변환 → 로컬과 동일 | 간편 수정 가능 |
+| Git 주소 | GitHub/GitLab API 직접 읽기 | 읽기 전용, 🔄로 새로 읽기 |

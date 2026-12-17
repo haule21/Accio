@@ -3,10 +3,6 @@ using System.Threading.Tasks;
 
 namespace Accio.Services.OsGit;
 
-/// <summary>
-/// IQueryActionService의 구현체. 내부적으로 ClipboardService/GitCliService/RevertService를 조합하여
-/// Worker 2/4가 소비할 통합 액션 API를 제공한다.
-/// </summary>
 public class QueryActionService : IQueryActionService
 {
     private readonly ClipboardService _clipboardService;
@@ -25,8 +21,8 @@ public class QueryActionService : IQueryActionService
         _revertService = revertService;
     }
 
-    public string BuildCombinedQuery(IEnumerable<string> fullPaths, string rootPath)
-        => _clipboardService.BuildCombinedQuery(fullPaths, rootPath);
+    public string BuildCombinedQuery(IEnumerable<string> fullPaths, string rootPath, bool withSeparators = true)
+        => _clipboardService.BuildCombinedQuery(fullPaths, rootPath, withSeparators);
 
     public void CopyToClipboard(string text)
         => _clipboardService.CopyToClipboard(text);

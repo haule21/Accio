@@ -12,11 +12,6 @@ using Accio.Services.OsGit;
 
 namespace Accio.Controls;
 
-/// <summary>
-/// 쿼리 트리를 표시하고, 클릭 복사 / 다중 선택 / 드래그 앤 드롭 순서 변경 /
-/// 우클릭 메뉴(간편 수정, 되돌리기, 숨기기)를 제공하는 컨트롤.
-/// 실제 파일 조작은 <see cref="IQueryTreeService"/>, <see cref="IQueryActionService"/>를 통해서만 수행한다.
-/// </summary>
 public sealed class QueryTreeView : TreeView
 {
     private static readonly Color SelectedBackColor = Color.FromArgb(51, 153, 255);
@@ -35,25 +30,45 @@ public sealed class QueryTreeView : TreeView
     private readonly ToolStripMenuItem _revertMenuItem;
     private readonly ToolStripMenuItem _hideMenuItem;
 
-    /// <summary>
-    /// 켜져 있으면 항목을 클릭해도 클립보드에 복사하지 않는다 (훑어보기 전용 모드).
-    /// </summary>
     public bool CopyDisabled { get; set; }
 
-    /// <summary>
-    /// 상태바 등에 짧은 피드백 메시지를 표시하기 위한 이벤트. (예: "복사됨")
-    /// </summary>
     public event Action<string>? StatusMessage;
 
-    /// <summary>
-    /// 사용자가 우클릭 메뉴에서 "간편 수정"을 선택했을 때 발생. MainPopupForm이 QuickEditForm을 띄운다.
-    /// </summary>
     public event Action<QueryNode>? QuickEditRequested;
 
-    /// <summary>
-    /// 빈 공간 우클릭 메뉴에서 "다른 폴더 선택..."을 눌렀을 때 발생. MainPopupForm이 폴더 선택 다이얼로그를 띄운다.
-    /// </summary>
     public event Action? ChangeFolderRequested;
+
+    public event Action? ConnectRepositoryRequested;
+
+    public string? SourceAddress { get; set; }
+
+    public Func<string, bool>? ConfirmLargeCopy { get; set; }
+
+    public bool UseSeparatorComments { get; set; } = true;
+
+    public bool CopyOnDoubleClick { get; set; }
+
+    private bool _multiSelect = true;
+
+    public bool MultiSelect
+    {
+        get => _multiSelect;
+        set
+        {
+            _multiSelect = value;
+            if (!value && _selectedNodes.Count > 1)
+            {
+                SetSingleSelection(_selectedNodes[^1]);
+                Invalidate();
+            }
+        }
+    }
+
+    private long _lastDoubleClickTick;
+
+    public const long LargeCopyBytes = 1024 * 1024;
+
+    public const int LargeCopyLines = 5000;
 
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     private static extern int SetWindowTheme(IntPtr hWnd, string pszSubAppName, string? pszSubIdList);
@@ -65,21 +80,35 @@ public sealed class QueryTreeView : TreeView
         DrawMode = TreeViewDrawMode.OwnerDrawText;
         AllowDrop = true;
         LabelEdit = false;
+        ShowPlusMinus = false;
+        ShowRootLines = false;
+        ShowLines = false;
+        ImageList = TreeIcons.Create();
+        Indent = ImageList.ImageSize.Width + 4;
+        ItemHeight = Math.Max(ItemHeight, ImageList.ImageSize.Height + 4);
+        AfterExpand += (_, e) => SetFolderIcon(e.Node, expanded: true);
+        AfterCollapse += (_, e) => SetFolderIcon(e.Node, expanded: false);
 
         _quickEditMenuItem = new ToolStripMenuItem("간편 수정", null, OnQuickEditClicked);
         _revertMenuItem = new ToolStripMenuItem("기본으로 되돌리기", null, OnRevertClicked);
         _hideMenuItem = new ToolStripMenuItem("목록에서 숨기기", null, OnHideClicked);
 
         NodeContextMenu = new ContextMenuStrip();
+        var copyMenuItem = new ToolStripMenuItem("📋 복사", null, (_, _) => CopySelectionToClipboard()) { ShortcutKeyDisplayString = "Ctrl+C" };
+        NodeContextMenu.Items.Add(copyMenuItem);
+        NodeContextMenu.Items.Add(new ToolStripSeparator());
         NodeContextMenu.Items.Add(_quickEditMenuItem);
         NodeContextMenu.Items.Add(_revertMenuItem);
         NodeContextMenu.Items.Add(new ToolStripSeparator());
         NodeContextMenu.Items.Add(_hideMenuItem);
+        NodeContextMenu.Items.Add(new ToolStripSeparator());
+        NodeContextMenu.Items.Add("📂 모두 펼치기", null, (_, _) => ExpandAllFolders());
+        NodeContextMenu.Items.Add("📁 모두 닫기", null, (_, _) => CollapseAllFolders());
         NodeContextMenu.Opening += (_, e) =>
         {
+            copyMenuItem.Enabled = _selectedNodes.Any(n => !GetNode(n).IsDirectory);
             if (_selectedNodes.Count == 0 || GetNode(_selectedNodes[0]).IsDirectory)
             {
-                // 폴더이거나 선택이 없으면 되돌리기/간편수정은 비활성화
                 _quickEditMenuItem.Enabled = _selectedNodes.Count == 1 && !GetNode(_selectedNodes[0]).IsDirectory;
                 _revertMenuItem.Enabled = _quickEditMenuItem.Enabled;
             }
@@ -90,18 +119,30 @@ public sealed class QueryTreeView : TreeView
             }
 
             _hideMenuItem.Enabled = _selectedNodes.Count >= 1;
+
+            if (QueryContent.IsRemote(_rootPath))
+            {
+                _quickEditMenuItem.Enabled = false;
+                _revertMenuItem.Enabled = false;
+            }
         };
 
-        // 빈 공간(항목이 없는 영역) 우클릭 메뉴: 탐색기로 열기 / 다른 폴더 선택.
         _emptyAreaMenu = new ContextMenuStrip();
-        _emptyAreaMenu.Items.Add("탐색기에서 열기", null, (_, _) => OpenRootInExplorer());
-        _emptyAreaMenu.Items.Add("다른 폴더 선택...", null, (_, _) => ChangeFolderRequested?.Invoke());
-
-        // 기본 ContextMenuStrip은 지정하지 않고, MouseUp에서 클릭 위치에 따라 두 메뉴 중 하나를 직접 띄운다.
+        var openRootItem = new ToolStripMenuItem("📂 탐색기에서 열기", null, (_, _) => OpenRoot());
+        _emptyAreaMenu.Items.Add(openRootItem);
+        _emptyAreaMenu.Items.Add(new ToolStripSeparator());
+        _emptyAreaMenu.Items.Add("📂 폴더 선택", null, (_, _) => ChangeFolderRequested?.Invoke());
+        _emptyAreaMenu.Items.Add("🔗 주소로 연결", null, (_, _) => ConnectRepositoryRequested?.Invoke());
+        _emptyAreaMenu.Items.Add(new ToolStripSeparator());
+        _emptyAreaMenu.Items.Add("📂 모두 펼치기", null, (_, _) => ExpandAllFolders());
+        _emptyAreaMenu.Items.Add("📁 모두 닫기", null, (_, _) => CollapseAllFolders());
+        _emptyAreaMenu.Opening += (_, _) =>
+            openRootItem.Text = string.IsNullOrWhiteSpace(SourceAddress) ? "📂 탐색기에서 열기" : "🔗 주소로 이동";
 
         DrawNode += QueryTreeView_DrawNode;
         NodeMouseClick += QueryTreeView_NodeMouseClick;
         MouseUp += QueryTreeView_MouseUp;
+        KeyDown += QueryTreeView_KeyDown;
         ItemDrag += QueryTreeView_ItemDrag;
         DragEnter += QueryTreeView_DragEnter;
         DragOver += QueryTreeView_DragOver;
@@ -113,29 +154,30 @@ public sealed class QueryTreeView : TreeView
         base.OnHandleCreated(e);
         try
         {
-            // 클래식 +/- 박스 대신 탐색기 스타일 쉐브론(화살표) 아이콘을 사용해 더 직관적으로 보이게 한다.
             SetWindowTheme(Handle, "explorer", null);
         }
         catch
         {
-            // 테마 적용 실패는 무시한다 (순수 시각적 개선일 뿐 기능에는 영향 없음).
         }
     }
 
-    /// <summary>
-    /// 서비스 주입. MainPopupForm 생성 시 1회 호출한다.
-    /// </summary>
     public void Initialize(IQueryTreeService treeService, IQueryActionService actionService)
     {
         _treeService = treeService;
         _actionService = actionService;
     }
 
-    /// <summary>
-    /// 주어진 루트 노드로 트리를 다시 그린다. (IQueryTreeService.LoadTree 결과를 그대로 전달)
-    /// </summary>
     public void ReloadTree(QueryNode root, string rootPath)
     {
+        if (!string.Equals(_rootPath, rootPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _expandedPaths.Clear();
+        }
+        else
+        {
+            RememberExpanded(Nodes);
+        }
+
         _rootPath = rootPath;
         _selectedNodes.Clear();
 
@@ -147,7 +189,8 @@ public sealed class QueryTreeView : TreeView
             {
                 Nodes.Add(BuildTreeNode(child));
             }
-            ExpandAll();
+            RestoreExpanded(Nodes);
+            RefreshFolderIcons(Nodes);
         }
         finally
         {
@@ -155,9 +198,89 @@ public sealed class QueryTreeView : TreeView
         }
     }
 
+    public void ExpandAllFolders()
+    {
+        BeginUpdate();
+        try
+        {
+            ExpandAll();
+            RefreshFolderIcons(Nodes);
+        }
+        finally
+        {
+            EndUpdate();
+        }
+    }
+
+    public void CollapseAllFolders()
+    {
+        BeginUpdate();
+        try
+        {
+            CollapseAll();
+            RefreshFolderIcons(Nodes);
+        }
+        finally
+        {
+            EndUpdate();
+        }
+    }
+
+    private static void RefreshFolderIcons(TreeNodeCollection nodes)
+    {
+        foreach (TreeNode node in nodes)
+        {
+            SetFolderIcon(node, node.IsExpanded);
+            RefreshFolderIcons(node.Nodes);
+        }
+    }
+
+    private readonly HashSet<string> _expandedPaths = new(StringComparer.Ordinal);
+
+    private void RememberExpanded(TreeNodeCollection nodes)
+    {
+        foreach (TreeNode node in nodes)
+        {
+            var queryNode = GetNode(node);
+            if (!queryNode.IsDirectory)
+            {
+                continue;
+            }
+
+            if (node.IsExpanded)
+            {
+                _expandedPaths.Add(queryNode.RelativePath);
+            }
+            else
+            {
+                _expandedPaths.Remove(queryNode.RelativePath);
+            }
+            RememberExpanded(node.Nodes);
+        }
+    }
+
+    private void RestoreExpanded(TreeNodeCollection nodes)
+    {
+        foreach (TreeNode node in nodes)
+        {
+            var queryNode = GetNode(node);
+            if (!queryNode.IsDirectory)
+            {
+                continue;
+            }
+
+            if (_expandedPaths.Contains(queryNode.RelativePath))
+            {
+                node.Expand();
+            }
+            RestoreExpanded(node.Nodes);
+        }
+    }
+
     private static TreeNode BuildTreeNode(QueryNode queryNode)
     {
-        var node = new TreeNode(queryNode.Name) { Tag = queryNode };
+        var icon = queryNode.IsDirectory ? TreeIcons.FolderClosed : TreeIcons.ForFile(queryNode.Name);
+        var node = new TreeNode(queryNode.Name) { Tag = queryNode, ImageKey = icon, SelectedImageKey = icon };
         foreach (var child in queryNode.Children)
         {
             node.Nodes.Add(BuildTreeNode(child));
@@ -165,15 +288,35 @@ public sealed class QueryTreeView : TreeView
         return node;
     }
 
-    private static QueryNode GetNode(TreeNode treeNode) => (QueryNode)treeNode.Tag!;
+    private static void SetFolderIcon(TreeNode? node, bool expanded)
+    {
+        if (node?.Tag is QueryNode { IsDirectory: true })
+        {
+            var icon = expanded ? TreeIcons.FolderOpen : TreeIcons.FolderClosed;
+            node.ImageKey = icon;
+            node.SelectedImageKey = icon;
+        }
+    }
 
-    // ----- 다중 선택 / 클릭 복사 -----
+    private const int WmLButtonDblClk = 0x0203;
+    private const int WmLButtonDown = 0x0201;
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WmLButtonDblClk)
+        {
+            m.Msg = WmLButtonDown;
+            _lastDoubleClickTick = Environment.TickCount64;
+        }
+        base.WndProc(ref m);
+    }
+
+    private static QueryNode GetNode(TreeNode treeNode) => (QueryNode)treeNode.Tag!;
 
     private void QueryTreeView_NodeMouseClick(object? sender, TreeNodeMouseClickEventArgs e)
     {
         if (e.Button != MouseButtons.Left)
         {
-            // 우클릭 시 선택이 비어있으면 해당 노드를 단일 선택 처리
             if (!_selectedNodes.Contains(e.Node))
             {
                 SetSingleSelection(e.Node);
@@ -181,10 +324,19 @@ public sealed class QueryTreeView : TreeView
             return;
         }
 
-        bool ctrl = (ModifierKeys & Keys.Control) == Keys.Control;
-        bool shift = (ModifierKeys & Keys.Shift) == Keys.Shift;
+        var isDouble = Environment.TickCount64 - _lastDoubleClickTick < SystemInformation.DoubleClickTime;
+        _lastDoubleClickTick = 0;
+        bool ctrl = MultiSelect && (ModifierKeys & Keys.Control) == Keys.Control;
+        bool shift = MultiSelect && (ModifierKeys & Keys.Shift) == Keys.Shift;
 
-        if (ctrl)
+        if (isDouble)
+        {
+            if (!_selectedNodes.Contains(e.Node))
+            {
+                SetSingleSelection(e.Node);
+            }
+        }
+        else if (ctrl)
         {
             ToggleSelection(e.Node);
         }
@@ -194,14 +346,37 @@ public sealed class QueryTreeView : TreeView
         }
         else
         {
-            SetSingleSelection(e.Node);
+            var keepGroup = CopyOnDoubleClick && _selectedNodes.Count > 1 && _selectedNodes.Contains(e.Node);
+            if (!keepGroup)
+            {
+                SetSingleSelection(e.Node);
+            }
+            if (GetNode(e.Node).IsDirectory)
+            {
+                e.Node.Toggle();
+            }
         }
 
         Invalidate();
 
-        if (!CopyDisabled && _selectedNodes.Count > 0)
+        var shouldCopy = CopyOnDoubleClick ? isDouble : !isDouble;
+        if (shouldCopy && !CopyDisabled && _selectedNodes.Count > 0)
         {
             CopySelectionToClipboard();
+        }
+    }
+
+    private void QueryTreeView_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Enter || (e.Control && e.KeyCode == Keys.C))
+        {
+            if (_selectedNodes.Count == 0 && SelectedNode is not null)
+            {
+                SetSingleSelection(SelectedNode);
+            }
+            CopySelectionToClipboard();
+            e.Handled = true;
+            e.SuppressKeyPress = true;
         }
     }
 
@@ -223,9 +398,27 @@ public sealed class QueryTreeView : TreeView
         }
     }
 
-    private void OpenRootInExplorer()
+    private void OpenRoot()
     {
-        if (string.IsNullOrEmpty(_rootPath) || !Directory.Exists(_rootPath))
+        if (!string.IsNullOrWhiteSpace(SourceAddress))
+        {
+            try
+            {
+                var address = SourceAddress.Trim();
+                var psi = !RemoteSources.IsRemote(address) && CloudLinks.GetKind(address) == CloudLinkKind.None
+                    ? new ProcessStartInfo("explorer.exe", $"\"{address}\"")
+                    : new ProcessStartInfo(address);
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+            }
+            catch
+            {
+                StatusMessage?.Invoke("주소를 열지 못했어요");
+            }
+            return;
+        }
+
+        if (string.IsNullOrEmpty(_rootPath) || PathProbe.DirectoryExists(_rootPath) != true)
         {
             StatusMessage?.Invoke("폴더가 아직 선택되지 않았습니다");
             return;
@@ -297,7 +490,39 @@ public sealed class QueryTreeView : TreeView
             return;
         }
 
-        var combined = _actionService.BuildCombinedQuery(fullPaths, _rootPath);
+        var knownBytes = LocalSize(fullPaths);
+        var confirmed = false;
+        if (knownBytes > LargeCopyBytes)
+        {
+            if (!AskLargeCopy($"선택한 파일이 커요 ({FormatSize(knownBytes)}).\n복사하는 동안 잠시 멈출 수 있어요.\n\n그래도 복사할까요?"))
+            {
+                return;
+            }
+            confirmed = true;
+        }
+
+        string combined;
+        try
+        {
+            combined = _actionService.BuildCombinedQuery(fullPaths, _rootPath, UseSeparatorComments);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or NotSupportedException or System.Text.DecoderFallbackException or ArgumentException)
+        {
+            StatusMessage?.Invoke("⚠ 읽기 실패: " + ex.Message);
+            return;
+        }
+
+        if (!confirmed)
+        {
+            var lines = CountLines(combined);
+            var bytes = System.Text.Encoding.UTF8.GetByteCount(combined);
+            if ((lines > LargeCopyLines || bytes > LargeCopyBytes)
+                && !AskLargeCopy($"선택한 내용이 길어요 ({lines:N0}줄 · {FormatSize(bytes)}).\n\n그래도 복사할까요?"))
+            {
+                return;
+            }
+        }
+
         _actionService.CopyToClipboard(combined);
         StatusMessage?.Invoke(fullPaths.Count == 1 ? "✅ 클립보드에 복사됨" : $"✅ {fullPaths.Count}개 항목이 클립보드에 복사됨");
     }
@@ -313,7 +538,59 @@ public sealed class QueryTreeView : TreeView
         TextRenderer.DrawText(e.Graphics, e.Node!.Text, Font, e.Bounds, foreColor, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
     }
 
-    // ----- 드래그 앤 드롭 순서 변경 -----
+    private bool AskLargeCopy(string message)
+    {
+        if (ConfirmLargeCopy is null || ConfirmLargeCopy(message))
+        {
+            return true;
+        }
+
+        StatusMessage?.Invoke("복사 취소됨");
+        return false;
+    }
+
+    private static long LocalSize(IEnumerable<string> fullPaths)
+    {
+        long total = 0;
+        foreach (var path in fullPaths)
+        {
+            if (QueryContent.IsRemote(path))
+            {
+                continue;
+            }
+
+            try
+            {
+                total += new FileInfo(path).Length;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+            }
+        }
+        return total;
+    }
+
+    internal static int CountLines(string text)
+    {
+        if (text.Length == 0)
+        {
+            return 0;
+        }
+
+        var count = 1;
+        foreach (var c in text)
+        {
+            if (c == '\n')
+            {
+                count++;
+            }
+        }
+        return text.EndsWith('\n') ? count - 1 : count;
+    }
+
+    internal static string FormatSize(long bytes) => bytes >= 1024 * 1024
+        ? $"{bytes / 1024d / 1024d:0.#} MB"
+        : $"{bytes / 1024d:0.#} KB";
 
     private void QueryTreeView_ItemDrag(object? sender, ItemDragEventArgs e)
     {
@@ -358,7 +635,6 @@ public sealed class QueryTreeView : TreeView
         var sourceNode = _dragSourceNode;
         _dragSourceNode = null;
 
-        // 같은 부모 하위에서 targetNode 바로 앞으로 이동 (하위 트리는 TreeNode.Clone을 통해 함께 이동됨)
         var newParentCollection = targetNode.Parent?.Nodes ?? Nodes;
         var oldParentCollection = sourceNode.Parent?.Nodes ?? Nodes;
 
@@ -367,7 +643,6 @@ public sealed class QueryTreeView : TreeView
 
         if (newParentCollection != oldParentCollection)
         {
-            // 서로 다른 폴더로의 이동은 이번 버전에서는 지원하지 않음(동일 부모 내 순서 변경만 처리)
             return;
         }
 
@@ -396,8 +671,6 @@ public sealed class QueryTreeView : TreeView
         }
         return false;
     }
-
-    // ----- 우클릭 메뉴 -----
 
     private void OnQuickEditClicked(object? sender, EventArgs e)
     {
@@ -446,9 +719,6 @@ public sealed class QueryTreeView : TreeView
             _treeService.HidePath(node.RelativePath);
         }
 
-        // HidePath는 state.json(메타데이터)만 바꿀 뿐 파일시스템 이벤트를 일으키지 않으므로
-        // FileSystemWatcher 기반의 TreeChanged가 발생하지 않는다. 그래서 트리를 다시 로드하지 않고
-        // 지금 선택된 노드를 화면에서 즉시 제거해야 "숨기기"가 바로 반영된다.
         foreach (var treeNode in toRemove)
         {
             (treeNode.Parent?.Nodes ?? Nodes).Remove(treeNode);
