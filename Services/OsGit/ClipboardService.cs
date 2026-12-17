@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using Accio.Services.Core;
 
 namespace Accio.Services.OsGit;
 
@@ -84,7 +85,7 @@ public class ClipboardService
     private static string ReadFileText(string fullPath)
     {
         // 인코딩 자동 감지(BOM 기준). BOM이 없으면 기본적으로 시스템 ANSI(EUC-KR 등)로 해석을 시도한다.
-        var bytes = File.ReadAllBytes(fullPath);
+        var bytes = QueryContent.ReadAllBytes(fullPath);
         var encoding = DetectEncoding(bytes);
         return encoding.GetString(bytes).TrimStart('\uFEFF');
     }
@@ -121,6 +122,16 @@ public class ClipboardService
 
     private static string GetRelativePath(string rootPath, string fullPath)
     {
+        if (QueryContent.IsRemote(fullPath))
+        {
+            // 원격: 저장소 내 경로에서 루트 주소의 하위 폴더 부분을 뗀다.
+            var file = RepositorySource.TryParse(fullPath)?.SubPath ?? fullPath;
+            var rootSub = RepositorySource.TryParse(rootPath)?.SubPath;
+            return string.IsNullOrEmpty(rootSub) || !file.StartsWith(rootSub + "/", StringComparison.Ordinal)
+                ? file
+                : file[(rootSub.Length + 1)..];
+        }
+
         try
         {
             var rootFull = Path.GetFullPath(rootPath);

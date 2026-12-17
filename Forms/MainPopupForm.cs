@@ -1,5 +1,7 @@
 using System;
 using System.Drawing;
+using System.IO;
+using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Accio.Controls;
@@ -93,15 +95,14 @@ public sealed class MainPopupForm : Form
         _pinButton.Click += PinButton_Click;
         _folderMenu = new ContextMenuStrip();
         _folderMenu.Items.Add("📂 로컬 폴더 선택...", null, (_, _) => SelectLocalFolder());
-        _folderMenu.Items.Add("🌐 Git 저장소 주소로 연결...", null, (_, _) => ConnectRepository());
+        _folderMenu.Items.Add("🌐 경로 또는 Git 주소 입력...", null, (_, _) => ConnectSource());
         _folderButton.Click += FolderButton_Click;
         _gitSyncButton.Click += GitSyncButton_Click;
         _copyLockButton.Click += CopyLockButton_Click;
         _closeButton.Click += (_, _) => HideToTray();
 
         _toolTip.SetToolTip(_pinButton, "창을 항상 다른 창 위에 고정합니다 (다시 누르면 해제)");
-        _toolTip.SetToolTip(_folderButton, "쿼리를 불러올 폴더를 선택하거나 Git 저장소 주소로 연결합니다");
-        _toolTip.SetToolTip(_gitSyncButton, "git pull로 현재 폴더를 원격 저장소의 최신 상태와 동기화합니다");
+        _toolTip.SetToolTip(_folderButton, "쿼리를 불러올 폴더를 선택하거나, 드라이브 경로 / Git 저장소 주소를 입력합니다");
         _toolTip.SetToolTip(_closeButton, "창을 닫지 않고 트레이로 숨깁니다 (트레이 아이콘을 더블클릭하면 다시 열림)");
 
         // Dock.Left 컨트롤은 추가 역순으로 배치되므로 순서에 유의
@@ -131,7 +132,7 @@ public sealed class MainPopupForm : Form
         _treeView.StatusMessage += OnTreeStatusMessage;
         _treeView.QuickEditRequested += OnQuickEditRequested;
         _treeView.ChangeFolderRequested += SelectLocalFolder;
-        _treeView.ConnectRepositoryRequested += ConnectRepository;
+        _treeView.ConnectRepositoryRequested += ConnectSource;
 
         Controls.Add(_treeView);
         Controls.Add(_statusLabel);
@@ -186,9 +187,10 @@ public sealed class MainPopupForm : Form
             Bounds = new Rectangle(wb.X, wb.Y, wb.Width, wb.Height);
         }
 
+        UpdateSyncButtonTooltip();
         if (!string.IsNullOrEmpty(_rootPath))
         {
-            ReloadTree();
+            _ = ReloadTreeAsync(showErrorDialog: false);
         }
     }
 
@@ -342,49 +344,46 @@ public sealed class MainPopupForm : Form
         {
             _rootPath = dialog.SelectedPath;
             SaveCurrentState();
-            ReloadTree();
+            UpdateSyncButtonTooltip();
+            _ = ReloadTreeAsync(showErrorDialog: true);
         }
     }
 
-    private async void ConnectRepository()
+    /// <summary>
+    /// 드라이브/UNC 경로 또는 Git 저장소 주소를 직접 입력받아 연결한다.
+    /// Git 주소는 clone 없이 API로 폴더 구조를 바로 읽어온다.
+    /// </summary>
+    private async void ConnectSource()
     {
-        var state = _treeService.LoadState();
-        using var form = new RepositoryUrlForm(state.LastRepositoryUrl);
+        using var form = new SourceInputForm(_rootPath);
         if (form.ShowDialog(this) != DialogResult.OK)
         {
             return;
         }
 
-        var url = form.RepositoryUrl;
-        _folderButton.Enabled = false;
-        _gitSyncButton.Enabled = false;
-        var previousCursor = Cursor;
-        Cursor = Cursors.WaitCursor;
-        _statusLabel.Text = "⏳ 저장소를 받아오는 중...";
-        try
-        {
-            var (success, message, rootPath) = await _actionService.ConnectRepositoryAsync(url);
-            if (!success || rootPath is null)
-            {
-                MessageBox.Show(this, message, "Git 저장소 연결 실패", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                _statusLabel.Text = string.Empty;
-                return;
-            }
+        var previous = _rootPath;
+        var source = form.Source;
+        _rootPath = QueryContent.IsRemote(source) ? source.TrimEnd('/') : Path.GetFullPath(source);
+        UpdateSyncButtonTooltip();
 
-            _rootPath = rootPath;
-            SaveCurrentState();
-            var saved = _treeService.LoadState();
-            saved.LastRepositoryUrl = url;
-            _treeService.SaveState(saved);
-            ReloadTree();
-            ShowStatus("✅ " + message);
-        }
-        finally
+        if (await ReloadTreeAsync(showErrorDialog: true))
         {
-            Cursor = previousCursor;
-            _folderButton.Enabled = true;
-            _gitSyncButton.Enabled = true;
+            SaveCurrentState();
         }
+        else
+        {
+            _rootPath = previous;
+            UpdateSyncButtonTooltip();
+        }
+    }
+
+    private void UpdateSyncButtonTooltip()
+    {
+        _toolTip.SetToolTip(
+            _gitSyncButton,
+            QueryContent.IsRemote(_rootPath)
+                ? "원격 Git 저장소에서 폴더 구조와 내용을 다시 읽어옵니다"
+                : "git pull로 현재 폴더를 원격 저장소의 최신 상태와 동기화합니다");
     }
 
     private async void GitSyncButton_Click(object? sender, EventArgs e)
@@ -397,6 +396,16 @@ public sealed class MainPopupForm : Form
         _gitSyncButton.Enabled = false;
         try
         {
+            if (QueryContent.IsRemote(_rootPath))
+            {
+                RemoteRepositoryClient.ClearCache();
+                if (await ReloadTreeAsync(showErrorDialog: false))
+                {
+                    ShowStatus("🔄 원격 저장소에서 다시 읽어왔습니다");
+                }
+                return;
+            }
+
             var (success, message) = await _actionService.SyncGitAsync(_rootPath);
             ShowStatus(message);
         }
@@ -406,15 +415,60 @@ public sealed class MainPopupForm : Form
         }
     }
 
-    private void ReloadTree()
+    /// <summary>
+    /// 트리를 백그라운드에서 읽어 다시 그린다 (원격 저장소 읽기 중에도 UI가 멈추지 않도록).
+    /// </summary>
+    private async Task<bool> ReloadTreeAsync(bool showErrorDialog)
     {
-        if (string.IsNullOrEmpty(_rootPath))
+        var rootPath = _rootPath;
+        if (string.IsNullOrEmpty(rootPath))
         {
-            return;
+            return false;
         }
 
-        var root = _treeService.LoadTree(_rootPath);
-        _treeView.ReloadTree(root, _rootPath);
+        var remote = QueryContent.IsRemote(rootPath);
+        var previousCursor = Cursor;
+        if (remote)
+        {
+            Cursor = Cursors.WaitCursor;
+            _statusLabel.Text = "⏳ 원격 저장소에서 폴더 구조를 읽는 중...";
+        }
+
+        try
+        {
+            var root = await Task.Run(() => _treeService.LoadTree(rootPath));
+            if (!string.Equals(rootPath, _rootPath, StringComparison.Ordinal))
+            {
+                return false; // 그 사이 다른 경로로 바뀜
+            }
+
+            _treeView.ReloadTree(root, rootPath);
+            if (remote)
+            {
+                ShowStatus($"✅ {root.Name} 불러옴 (원격, 읽기 전용)");
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (showErrorDialog)
+            {
+                _statusLabel.Text = string.Empty;
+                MessageBox.Show(this, ex.Message, "불러오기 실패", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else
+            {
+                ShowStatus("⚠ " + ex.Message);
+            }
+            return false;
+        }
+        finally
+        {
+            if (remote)
+            {
+                Cursor = previousCursor;
+            }
+        }
     }
 
     private void OnTreeChanged()
@@ -425,7 +479,7 @@ public sealed class MainPopupForm : Form
             return;
         }
 
-        ReloadTree();
+        _ = ReloadTreeAsync(showErrorDialog: false);
     }
 
     private void OnTreeStatusMessage(string message)
