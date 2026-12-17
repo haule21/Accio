@@ -21,6 +21,9 @@ public sealed class MainPopupForm : Form
     private readonly ContextMenuStrip _folderMenu;
 
     private readonly Panel _headerPanel;
+    private readonly Panel _titlePanel;
+
+    private static readonly Color TitleBack = Color.FromArgb(84, 24, 140);
     private readonly Button _pinButton;
     private readonly Button _folderButton;
     private readonly Button _gitSyncButton;
@@ -79,6 +82,7 @@ public sealed class MainPopupForm : Form
         Text = "Accio";
         Icon = AppIcon.Load(SystemInformation.IconSize);
         FormBorderStyle = FormBorderStyle.None;
+        MaximizeBox = false;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         Width = 360;
@@ -88,6 +92,8 @@ public sealed class MainPopupForm : Form
         BackColor = Color.FromArgb(70, 70, 76);
 
         _toolTip = new ToolTip { AutoPopDelay = 6000, InitialDelay = 300, ReshowDelay = 100 };
+
+        _titlePanel = CreateTitleBar();
 
         _headerPanel = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = SystemColors.ControlLight };
         _pinButton = CreateHeaderButton("📌", DockStyle.Left);
@@ -146,6 +152,7 @@ public sealed class MainPopupForm : Form
         Controls.Add(_treeView);
         Controls.Add(_statusLabel);
         Controls.Add(_headerPanel);
+        Controls.Add(_titlePanel);
 
         UpdateHeaderButtons();
 
@@ -305,6 +312,38 @@ public sealed class MainPopupForm : Form
         }
 
         base.WndProc(ref m);
+    }
+
+    private Panel CreateTitleBar()
+    {
+        const int iconSize = 20;
+        var panel = new Panel { Dock = DockStyle.Top, Height = 30, BackColor = TitleBack, Cursor = Cursors.SizeAll };
+        var picture = new PictureBox
+        {
+            Image = AppIcon.LoadBitmap(iconSize),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Size = new Size(iconSize, iconSize),
+            Location = new Point(8, (panel.Height - iconSize) / 2),
+            BackColor = Color.Transparent,
+            Cursor = Cursors.SizeAll,
+        };
+        var title = new Label
+        {
+            Text = "Accio",
+            AutoSize = true,
+            ForeColor = Color.White,
+            BackColor = Color.Transparent,
+            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+            Cursor = Cursors.SizeAll,
+        };
+        title.Location = new Point(picture.Right + 6, (panel.Height - title.PreferredHeight) / 2);
+        panel.Controls.Add(picture);
+        panel.Controls.Add(title);
+        foreach (Control control in new Control[] { panel, picture, title })
+        {
+            control.MouseDown += HeaderPanel_MouseDown;
+        }
+        return panel;
     }
 
     private void HeaderPanel_MouseDown(object? sender, MouseEventArgs e)

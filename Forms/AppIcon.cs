@@ -11,4 +11,10 @@ internal static class AppIcon
         using var stream = typeof(AppIcon).Assembly.GetManifestResourceStream(ResourceName);
         return stream is null ? (Icon)SystemIcons.Application.Clone() : new Icon(stream, size);
     }
+
+    public static Bitmap LoadBitmap(int pixels)
+    {
+        using var icon = Load(new Size(pixels, pixels));
+        return icon.ToBitmap();
+    }
 }

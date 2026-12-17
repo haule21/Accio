@@ -10,7 +10,9 @@
 | `AppIcon.cs` | 임베디드 리소스 `Accio.ico`에서 원하는 크기의 아이콘을 꺼낸다 |
 
 ## MainPopupForm 핵심 동작
-- `FormBorderStyle.None`. 헤더 빈 곳 드래그 = 창 이동(`WM_NCLBUTTONDOWN`), 가장자리 4px = 크기 조절(`WM_NCHITTEST`).
+- `FormBorderStyle.None`, `MaximizeBox=false`. 가장자리 4px = 크기 조절(`WM_NCHITTEST`).
+- 맨 위 타이틀 바(`CreateTitleBar`, 보라 `TitleBack`): 왼쪽 앱 아이콘(20px) + "Accio". **창 이동만** 한다(드래그 → `WM_NCLBUTTONDOWN`/`HTCAPTION`). 버튼·메뉴·더블클릭 동작을 넣지 않는다.
+- 그 아래 버튼 헤더: 빈 곳 드래그도 창 이동.
 - ✕ = 트레이로 숨기기. 트레이 더블클릭 = 복원, 트레이 우클릭 > 종료 = 실제 종료.
 - 헤더 버튼(`CreateHeaderButton`, 색은 `UpdateHeaderButtons`에서 상태에 따라 지정):
   | 버튼 | 꺼짐 | 켜짐 |
