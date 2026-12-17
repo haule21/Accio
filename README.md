@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Assets/Accio-256.png" alt="Accio" width="128" height="128">
+  <img src="https://raw.githubusercontent.com/haule21/Accio/main/Assets/Accio-256.png" alt="Accio" width="128" height="128">
 </p>
 
 <h1 align="center">Accio</h1>
