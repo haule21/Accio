@@ -4,7 +4,7 @@ namespace Accio.Services.Core;
 
 public class FileTreeService : IQueryTreeService, IDisposable
 {
-    private static readonly string[] AllowedExtensions =
+    public static readonly IReadOnlyList<string> AllowedExtensions = new[]
     {
         ".sql", ".txt", ".md", ".csv", ".json", ".xml", ".yml", ".yaml",
         ".ini", ".cfg", ".conf", ".log", ".ps1", ".bat", ".cmd", ".sh", ".py",

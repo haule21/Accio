@@ -132,6 +132,7 @@ public sealed class MainPopupForm : Form
 
         _treeView = new QueryTreeView { Dock = DockStyle.Fill };
         _treeView.Initialize(_treeService, _actionService);
+        _treeView.ConfirmLargeCopy = message => ShowOnTop(() => MessageBox.Show(this, message, "큰 파일 복사", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2)) == DialogResult.Yes;
         _treeView.StatusMessage += OnTreeStatusMessage;
         _treeView.QuickEditRequested += OnQuickEditRequested;
         _treeView.ChangeFolderRequested += SelectLocalFolder;
