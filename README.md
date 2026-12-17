@@ -17,12 +17,12 @@
 ## 🚀 기본 사용법
 
 ### 1. 쿼리 폴더 연결하기
-프로그램 상단 **[📁]** 버튼을 누르면 두 가지 방법 중 하나를 고를 수 있습니다.
+프로그램 상단 **[📁]** 버튼을 누르면 아래 방법 중 하나를 고를 수 있습니다.
 
 * **📂 로컬 폴더 선택:** 쿼리 파일(`.sql`, `.txt`)이 정리된 폴더를 선택합니다.
   로컬 폴더, 사내 공유 폴더(`\\server\queries`), 클라우드 동기화 폴더 모두 지원합니다.
-  (로컬/드라이브 폴더로 연결하면 🔄 버튼은 비활성화됩니다.)
-* **🌐 경로 또는 Git 주소 입력:** 드라이브/네트워크 경로나 **Git 저장소 주소**를 직접 입력합니다.
+  (로컬/드라이브 폴더로 연결하면 🔄 버튼은 회색으로 비활성화됩니다.)
+* **🌐 경로 / Git / 클라우드 드라이브 주소 입력:** 드라이브/네트워크 경로, **Git 저장소 주소**, **클라우드 드라이브 폴더 링크**를 직접 입력합니다.
   - `D:\Queries`, `Z:\팀쿼리`, `\\server\share\queries` — 드라이브/UNC 경로
   - `https://github.com/owner/repo` — 저장소 전체
   - `https://github.com/owner/repo/tree/main/queries/MSSQL` — 특정 브랜치의 하위 폴더만 (브라우저 주소창 주소 그대로)
@@ -30,6 +30,11 @@
   - Git 주소는 **내려받거나(clone) 폴더를 만들지 않고**, GitHub/GitLab API로 폴더 구조를 바로 읽어와 트리로 보여줍니다. 파일 내용은 클릭(복사)할 때 받아옵니다. Git 설치도 필요 없습니다.
   - Git 주소로 연결한 트리는 **읽기 전용**(간편 수정/되돌리기 비활성)이며, 🔄 버튼은 "원격에서 다시 읽기"로 동작합니다. 순서 변경/숨기기는 그대로 됩니다.
   - 비공개 저장소는 환경변수 `GITHUB_TOKEN`(GitHub) 또는 `GITLAB_TOKEN`(GitLab)에 액세스 토큰을 넣어 주세요.
+  - **Google Drive** 폴더 링크(`https://drive.google.com/drive/folders/...`), **OneDrive · SharePoint · Teams** 폴더 링크
+    (`https://회사.sharepoint.com/:f:/s/팀/...`, Teams 파일의 "링크 복사" 주소)도 같은 방식으로 내려받지 않고 바로 읽습니다.
+    처음 한 번 브라우저 로그인 창이 뜨며, 로그인 정보는 이 PC의 Windows 계정으로 암호화해 저장됩니다.
+* **🔑 계정 연결:** Google / Microsoft 계정 로그인·로그아웃과 앱 등록 정보(Client ID)를 설정합니다.
+  처음 쓰는 팀은 관리자가 [`docs/CLOUD_AUTH_SETUP.md`](./docs/CLOUD_AUTH_SETUP.md)대로 Client ID를 한 번 발급해 공유하면 됩니다.
 
 연결하면 폴더 구조가 그대로 트리로 나타납니다. (예: `MSSQL > 조회 > 테이블.sql`)
 
@@ -55,7 +60,7 @@
 
 clone이나 ZIP 다운로드 없이 `Accio.exe` 하나로 바로 됩니다. (저장소의 폴더 구조를 주소로 바로 읽어옵니다)
 
-1. `Accio.exe` 실행 → **📁 버튼 > 🌐 경로 또는 Git 주소 입력**을 누릅니다.
+1. `Accio.exe` 실행 → **📁 버튼 > 🌐 경로 / Git / 클라우드 드라이브 주소 입력**을 누릅니다.
 2. 아래 주소를 붙여넣고 **연결**을 누릅니다.
    ```
    https://github.com/haule21/Accio/tree/main/Samples/QueryRoot
@@ -89,6 +94,7 @@ Claude Desktop, Cursor 등 MCP를 지원하는 AI 툴 설정 파일에 아래처
 | 문서 | 내용 |
 | --- | --- |
 | `docs/GOALS_AND_ARCHITECTURE.md` | 공통 목표 및 아키텍처 기준서 |
+| `docs/CLOUD_AUTH_SETUP.md` | Google Drive / OneDrive·SharePoint·Teams 로그인(Client ID) 설정 |
 | `docs/INTERFACE_CONTRACT.md` | Worker 간 공통 인터페이스 계약 |
 | `Services/Core/AGENT_PROMPT.md` | [Worker 1] Core & FileSystem |
 | `Forms/AGENT_PROMPT.md` | [Worker 2] WinForms UI |

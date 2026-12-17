@@ -124,12 +124,8 @@ public class ClipboardService
     {
         if (QueryContent.IsRemote(fullPath))
         {
-            // 원격: 저장소 내 경로에서 루트 주소의 하위 폴더 부분을 뗀다.
-            var file = RepositorySource.TryParse(fullPath)?.SubPath ?? fullPath;
-            var rootSub = RepositorySource.TryParse(rootPath)?.SubPath;
-            return string.IsNullOrEmpty(rootSub) || !file.StartsWith(rootSub + "/", StringComparison.Ordinal)
-                ? file
-                : file[(rootSub.Length + 1)..];
+            // 원격: 트리를 읽을 때 기록해 둔 루트 기준 상대 경로를 쓴다.
+            return RemoteSources.TryGetRelativePath(fullPath) ?? fullPath;
         }
 
         try
