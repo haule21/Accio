@@ -3,10 +3,6 @@ using Accio.Models;
 
 namespace Accio.Services.Core;
 
-/// <summary>
-/// %AppData%\Accio\state.json 읽기/쓰기를 담당한다.
-/// 쓰기는 임시 파일에 먼저 기록한 뒤 교체(Replace)하여 중단/크래시로 인한 파일 손상을 방지한다.
-/// </summary>
 public class StateManager
 {
     private static readonly JsonSerializerOptions JsonOptions = new()

@@ -96,15 +96,14 @@ Claude Desktop, Cursor 등 MCP를 지원하는 AI 툴 설정 파일에 아래처
 
 ## 🧑‍💻 개발자용 문서
 
+작업을 시작할 때는 루트의 [`AGENT_PROMPT.md`](./AGENT_PROMPT.md)를 먼저 읽고, 작업할 폴더의 `AGENT_PROMPT.md` 하나만 보고 진행하면 됩니다.
+
 | 문서 | 내용 |
 | --- | --- |
-| `docs/GOALS_AND_ARCHITECTURE.md` | 공통 목표 및 아키텍처 기준서 |
-| `docs/INTERFACE_CONTRACT.md` | Worker 간 공통 인터페이스 계약 |
-| `Services/Core/AGENT_PROMPT.md` | [Worker 1] Core & FileSystem |
-| `Forms/AGENT_PROMPT.md` | [Worker 2] WinForms UI |
-| `Services/OsGit/AGENT_PROMPT.md` | [Worker 3] OS & Git |
-| `Mcp/AGENT_PROMPT.md` | [Worker 4] MCP Server |
-| `.github/AGENT_PROMPT.md` | [Worker 5] Build & Release |
+| `AGENT_PROMPT.md` | 전체 안내 · 폴더 지도 · 공통 규칙 |
+| `Forms/`, `Controls/`, `Models/`, `Mcp/`, `Assets/`, `Tests/` … 각 폴더의 `AGENT_PROMPT.md` | 그 폴더의 역할, 동작 규칙, 남은 일 |
+| `docs/GOALS_AND_ARCHITECTURE.md` | 목표와 설계 원칙 |
+| `docs/INTERFACE_CONTRACT.md` | 폴더 간 인터페이스 |
 
 ---
 

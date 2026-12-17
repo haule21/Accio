@@ -11,13 +11,6 @@ using Accio.Services.OsGit;
 
 namespace Accio.Forms;
 
-/// <summary>
-/// 트레이 상주형 소형 팝업 메인 창.
-/// 네이티브 타이틀바 없이(FormBorderStyle.None), 커스텀 헤더(핀 고정/해제, 폴더 선택,
-/// Git 동기화, 복사 잠금, 닫기)와 QueryTreeView를 호스팅한다.
-/// 헤더 드래그로 창 이동, 가장자리 드래그로 크기 조절을 직접 처리한다.
-/// 비즈니스 로직은 전부 IQueryTreeService / IQueryActionService에 위임한다.
-/// </summary>
 public sealed class MainPopupForm : Form
 {
     private readonly IQueryTreeService _treeService;
@@ -47,12 +40,10 @@ public sealed class MainPopupForm : Form
 
     private string _rootPath = string.Empty;
 
-    /// <summary>"주소로 연결"로 입력한 원래 주소 (Git/클라우드 주소, 드라이브 경로). 📂로 고른 폴더면 null.</summary>
     private string? _sourceAddress;
     private bool _isExiting;
     private bool _disabledTipShown;
 
-    // 헤더 버튼 색상: 켜진 버튼은 기능별 색, 꺼진 버튼은 회색
     private static readonly Color PinOnBack = Color.FromArgb(255, 217, 102), PinOnBorder = Color.FromArgb(212, 160, 23);
     private static readonly Color NeutralBack = Color.White, NeutralBorder = Color.FromArgb(200, 200, 200);
     private static readonly Color FolderBack = Color.FromArgb(220, 234, 254), FolderBorder = Color.FromArgb(91, 141, 239);
@@ -85,8 +76,7 @@ public sealed class MainPopupForm : Form
         _actionService = actionService ?? throw new ArgumentNullException(nameof(actionService));
 
         Text = "Accio";
-        // 네이티브 타이틀바(윈도우 기본 헤더) 없이, 커스텀 헤더 패널 + 테두리 드래그만으로
-        // 이동/크기조절을 직접 처리한다 (WndProc의 WM_NCHITTEST 오버라이드, 아래 참고).
+        Icon = AppIcon.Load(SystemInformation.IconSize);
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
@@ -94,7 +84,7 @@ public sealed class MainPopupForm : Form
         Height = 480;
         MinimumSize = new Size(260, 220);
         Padding = new Padding(ResizeBorderThickness);
-        BackColor = Color.FromArgb(70, 70, 76); // 패딩 영역이 얇은 테두리(크기조절 손잡이)로 보이게 함
+        BackColor = Color.FromArgb(70, 70, 76);
 
         _toolTip = new ToolTip { AutoPopDelay = 6000, InitialDelay = 300, ReshowDelay = 100 };
 
@@ -117,17 +107,14 @@ public sealed class MainPopupForm : Form
         _toolTip.SetToolTip(_folderButton, "폴더 열기 · 주소로 연결");
         _toolTip.SetToolTip(_closeButton, "트레이로 숨기기");
 
-        // Dock.Left 컨트롤은 추가 역순으로 배치되므로 순서에 유의
         _headerPanel.Controls.Add(_closeButton);
         _headerPanel.Controls.Add(_gitSyncButton);
         _headerPanel.Controls.Add(_copyLockButton);
         _headerPanel.Controls.Add(_folderButton);
         _headerPanel.Controls.Add(_pinButton);
 
-        // 헤더 패널의 빈 배경(버튼이 아닌 영역)을 드래그하면 창이 이동한다.
         _headerPanel.MouseDown += HeaderPanel_MouseDown;
 
-        // 꺼진 버튼에는 툴팁이 뜨지 않으므로, 헤더에서 마우스 위치를 보고 직접 안내한다.
         _headerPanel.MouseMove += HeaderPanel_MouseMove;
         _headerPanel.MouseLeave += (_, _) => HideDisabledTip();
 
@@ -178,7 +165,7 @@ public sealed class MainPopupForm : Form
 
         _notifyIcon = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = AppIcon.Load(SystemInformation.SmallIconSize),
             Text = "Accio",
             Visible = true,
             ContextMenuStrip = _trayMenu,
@@ -238,7 +225,6 @@ public sealed class MainPopupForm : Form
         BringToFront();
     }
 
-    /// <summary>새로 실행된 Accio가 이 창을 닫아 달라고 요청할 때 (다른 스레드에서 호출됨).</summary>
     public void RequestExit()
     {
         if (IsDisposed)
@@ -279,10 +265,6 @@ public sealed class MainPopupForm : Form
         _treeService.SaveState(state);
     }
 
-    /// <summary>
-    /// 네이티브 타이틀바가 없는(FormBorderStyle.None) 창에서 가장자리(Padding 영역)를 잡아
-    /// 크기를 조절할 수 있게 한다. 헤더를 통한 이동은 <see cref="HeaderPanel_MouseDown"/>에서 처리한다.
-    /// </summary>
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == WM_NCHITTEST)
@@ -318,10 +300,6 @@ public sealed class MainPopupForm : Form
         base.WndProc(ref m);
     }
 
-    /// <summary>
-    /// 헤더 패널의 빈 배경(버튼 위가 아닌 곳)을 눌러 드래그하면 창이 이동하도록 한다.
-    /// 버튼은 별도의 자식 핸들이라 이 핸들러와 간섭 없이 각자 클릭을 받는다.
-    /// </summary>
     private void HeaderPanel_MouseDown(object? sender, MouseEventArgs e)
     {
         if (e.Button != MouseButtons.Left)
@@ -383,7 +361,7 @@ public sealed class MainPopupForm : Form
             SelectedPath = PathProbe.DirectoryExists(_rootPath) == true ? _rootPath : string.Empty,
         };
 
-        if (dialog.ShowDialog(this) == DialogResult.OK)
+        if (ShowOnTop(() => dialog.ShowDialog(this)) == DialogResult.OK)
         {
             SetSource(dialog.SelectedPath, address: null);
             SaveCurrentState();
@@ -399,15 +377,10 @@ public sealed class MainPopupForm : Form
         UpdateHeaderButtons();
     }
 
-    /// <summary>
-    /// 🔗 주소로 연결: 드라이브/네트워크 경로, Git 저장소 주소, 클라우드 드라이브 주소.
-    /// - Git 주소: 내려받지 않고 API로 바로 읽는다 (비공개면 이 PC의 Git 로그인 사용).
-    /// - Teams/SharePoint/OneDrive/Google Drive 주소: 이 PC에 동기화된 폴더를 찾아 연다 (로그인은 동기화 앱이 이미 처리).
-    /// </summary>
     private async void ConnectSource()
     {
         using var form = new SourceInputForm(_sourceAddress ?? _rootPath);
-        if (form.ShowDialog(this) != DialogResult.OK)
+        if (ShowOnTop(form) != DialogResult.OK)
         {
             return;
         }
@@ -436,7 +409,6 @@ public sealed class MainPopupForm : Form
         }
     }
 
-    /// <summary>입력한 주소를 실제로 열 루트(로컬 경로 또는 Git 주소)로 바꾼다. 열 수 없으면 안내 후 null.</summary>
     private string? ResolveAddress(string address)
     {
         switch (CloudLinks.GetKind(address))
@@ -482,7 +454,7 @@ public sealed class MainPopupForm : Form
                     UseDescriptionForTitle = true,
                     SelectedPath = googleRoot,
                 };
-                return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
+                return ShowOnTop(() => dialog.ShowDialog(this)) == DialogResult.OK ? dialog.SelectedPath : null;
             }
 
             default:
@@ -493,7 +465,7 @@ public sealed class MainPopupForm : Form
     private void AskOpenInBrowser(string url, string message, bool askOnly = false)
     {
         var text = askOnly ? message : message + "\n\n지금 브라우저에서 열까요?";
-        if (MessageBox.Show(this, text, "주소로 연결", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+        if (ShowOnTop(() => MessageBox.Show(this, text, "주소로 연결", MessageBoxButtons.YesNo, MessageBoxIcon.Information)) == DialogResult.Yes)
         {
             try
             {
@@ -528,9 +500,6 @@ public sealed class MainPopupForm : Form
         }
     }
 
-    /// <summary>
-    /// 트리를 백그라운드에서 읽어 다시 그린다 (원격 저장소 읽기 중에도 UI가 멈추지 않도록).
-    /// </summary>
     private async Task<bool> ReloadTreeAsync(bool showErrorDialog)
     {
         var rootPath = _rootPath;
@@ -552,7 +521,7 @@ public sealed class MainPopupForm : Form
             var root = await Task.Run(() => _treeService.LoadTree(rootPath));
             if (!string.Equals(rootPath, _rootPath, StringComparison.Ordinal))
             {
-                return false; // 그 사이 다른 경로로 바뀜
+                return false;
             }
 
             _treeView.ReloadTree(root, rootPath);
@@ -567,7 +536,7 @@ public sealed class MainPopupForm : Form
             if (showErrorDialog)
             {
                 _statusLabel.Text = string.Empty;
-                MessageBox.Show(this, ex.Message, "불러오기 실패", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                ShowOnTop(() => MessageBox.Show(this, ex.Message, "불러오기 실패", MessageBoxButtons.OK, MessageBoxIcon.Warning));
             }
             else
             {
@@ -584,8 +553,6 @@ public sealed class MainPopupForm : Form
         }
     }
 
-    // ----- 헤더 버튼 모양 -----
-
     private static Button CreateHeaderButton(string text, DockStyle dock)
     {
         var button = new Button
@@ -599,7 +566,6 @@ public sealed class MainPopupForm : Form
         };
         button.FlatAppearance.BorderSize = 1;
 
-        // 꺼진 버튼: 회색 바탕 위에 반투명 회색을 한 번 더 덮어 아이콘까지 흐리게 보이게 한다.
         button.EnabledChanged += (_, _) => button.Invalidate();
         button.Paint += (_, e) =>
         {
@@ -631,13 +597,8 @@ public sealed class MainPopupForm : Form
             (int)(a.G + (b.G - a.G) * t),
             (int)(a.B + (b.B - a.B) * t));
 
-    /// <summary>
-    /// 상태에 맞게 헤더 버튼 색과 툴팁을 갱신한다.
-    /// 켜진 버튼 = 기능별 색(노랑 고정 / 파랑 폴더 / 초록·빨강 복사 / 청록 새로고침), 꺼진 버튼 = 회색.
-    /// </summary>
     private void UpdateHeaderButtons()
     {
-        // 📌 고정
         if (TopMost)
         {
             SetButtonColors(_pinButton, PinOnBack, PinOnBorder);
@@ -648,16 +609,13 @@ public sealed class MainPopupForm : Form
         }
         _toolTip.SetToolTip(_pinButton, TopMost ? "고정됨 · 눌러서 해제" : "항상 위에 고정");
 
-        // 📁 폴더
         SetButtonColors(_folderButton, FolderBack, FolderBorder);
 
-        // 📋 복사
         var copyOn = !_treeView.CopyDisabled;
         _copyLockButton.Text = copyOn ? "📋" : "🔒";
         SetButtonColors(_copyLockButton, copyOn ? CopyOnBack : CopyOffBack, copyOn ? CopyOnBorder : CopyOffBorder);
         _toolTip.SetToolTip(_copyLockButton, copyOn ? "클릭하면 복사 · 눌러서 끄기" : "복사 꺼짐 · 눌러서 켜기");
 
-        // 🔄 새로고침: Git 주소로 연결했을 때만 켜짐
         var syncOn = QueryContent.IsRemote(_rootPath);
         _gitSyncButton.Enabled = syncOn;
         if (syncOn)
@@ -670,7 +628,6 @@ public sealed class MainPopupForm : Form
         }
         _toolTip.SetToolTip(_gitSyncButton, syncOn ? "새로고침" : string.Empty);
 
-        // ✕ 닫기: 마우스를 올리면 빨갛게
         SetButtonColors(_closeButton, NeutralBack, NeutralBorder, Color.FromArgb(248, 201, 201));
     }
 
@@ -700,7 +657,6 @@ public sealed class MainPopupForm : Form
     {
         _statusLabel.Text = message;
 
-        // 복사 관련 피드백은 잠깐 배경을 초록색으로 강조하고 굵게 표시해 더 눈에 띄게 한다.
         if (message.Contains("복사"))
         {
             _statusLabel.BackColor = CopyFlashColor;
@@ -716,7 +672,35 @@ public sealed class MainPopupForm : Form
     private void OnQuickEditRequested(QueryNode node)
     {
         using var form = new QuickEditForm(node);
-        form.ShowDialog(this);
+        ShowOnTop(form);
+    }
+
+    private DialogResult ShowOnTop(Form dialog)
+    {
+        dialog.TopMost = TopMost;
+        return ShowOnTop(() => dialog.ShowDialog(this));
+    }
+
+    private DialogResult ShowOnTop(Func<DialogResult> showDialog)
+    {
+        var pinned = TopMost;
+        if (pinned)
+        {
+            TopMost = false;
+        }
+
+        try
+        {
+            return showDialog();
+        }
+        finally
+        {
+            if (pinned && !IsDisposed)
+            {
+                TopMost = true;
+                Activate();
+            }
+        }
     }
 
     protected override void Dispose(bool disposing)

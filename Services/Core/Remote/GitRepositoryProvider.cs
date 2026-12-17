@@ -5,11 +5,6 @@ using System.Net.Http.Headers;
 
 namespace Accio.Services.Core;
 
-/// <summary>
-/// clone 없이 GitHub / GitLab REST API로 원격 저장소의 폴더 구조와 파일 내용을 직접 읽는다 (git 설치 불필요).
-/// 비공개 저장소는 이 PC의 Git 로그인(Git 자격 증명 관리자)을 그대로 쓴다. 별도 API 키가 필요 없다.
-/// (환경변수 GITHUB_TOKEN / GH_TOKEN / GITLAB_TOKEN 이 있으면 그것을 우선 사용)
-/// </summary>
 public sealed class GitRepositoryProvider : IRemoteProvider
 {
     private static readonly ConcurrentDictionary<string, string> DefaultBranchCache = new();
@@ -65,8 +60,6 @@ public sealed class GitRepositoryProvider : IRemoteProvider
 
     private sealed record GitEntry(string Path, bool IsDirectory);
 
-    // ---------------- GitHub ----------------
-
     private static List<GitEntry> ListGitHubTree(RepositorySource source, string branch)
     {
         var url = $"https://api.github.com/repos/{source.ProjectPath}/git/trees/{Uri.EscapeDataString(branch)}?recursive=1";
@@ -79,14 +72,12 @@ public sealed class GitRepositoryProvider : IRemoteProvider
             var type = item.GetProperty("type").GetString();
             if (path is null || (type != "tree" && type != "blob"))
             {
-                continue; // submodule(commit) 등은 제외
+                continue;
             }
             result.Add(new GitEntry(path, type == "tree"));
         }
         return result;
     }
-
-    // ---------------- GitLab ----------------
 
     private static string GitLabApi(RepositorySource source)
         => $"https://{source.Host}/api/v4/projects/{Uri.EscapeDataString(source.ProjectPath)}";
@@ -115,15 +106,12 @@ public sealed class GitRepositoryProvider : IRemoteProvider
             }
         }
 
-        // GitLab의 path 필터 결과에는 하위 폴더 자신이 없으므로 존재 확인용으로 추가한다.
         if (!string.IsNullOrEmpty(source.SubPath) && result.Count > 0)
         {
             result.Add(new GitEntry(source.SubPath, true));
         }
         return result;
     }
-
-    // ---------------- 공통 ----------------
 
     private static string GetDefaultBranch(RepositorySource source)
     {
@@ -149,10 +137,6 @@ public sealed class GitRepositoryProvider : IRemoteProvider
         return System.Text.Json.JsonDocument.Parse(RemoteHttp.ReadBytes(response));
     }
 
-    /// <summary>
-    /// 먼저 (공개 저장소처럼) 그대로 요청하고, 401/403/404면 이 PC의 Git 로그인 정보를 가져와 한 번 더 시도한다.
-    /// (GitHub는 권한 없는 비공개 저장소에 404를 돌려준다)
-    /// </summary>
     private static HttpResponseMessage Send(RepositorySource source, string url)
     {
         try
@@ -181,7 +165,6 @@ public sealed class GitRepositoryProvider : IRemoteProvider
         var token = EnvToken(source) ?? GitCredentialHelper.GetCached(source.Host);
         if (token is not null)
         {
-            // GitHub / GitLab 모두 Bearer 토큰(OAuth·개인 액세스 토큰)을 받는다.
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
     }

@@ -1,0 +1,28 @@
+# Controls — 쿼리 트리 컨트롤
+
+## 파일
+- `QueryTreeView.cs` : `TreeView` 상속. 노드 Tag에 `QueryNode`를 담는다.
+
+## 동작
+- 클릭 = 즉시 복사 (`CopyDisabled`가 true면 복사 안 함). Ctrl/Shift 다중 선택 → `IQueryActionService.BuildCombinedQuery`로 주석 구분선과 함께 병합 복사.
+- 선택 표시는 직접 그린다(`DrawMode.OwnerDrawText`, `_selectedNodes`).
+- 드래그 앤 드롭: 같은 부모 안에서만 순서 변경 → `SaveCustomOrder(부모 상대경로, 이름 목록)`. 다른 폴더로 이동은 지원하지 않음.
+- 노드 우클릭: 간편 수정 / 기본으로 되돌리기 / 목록에서 숨기기(`HidePath`, 실제 파일 삭제 안 함).
+  원격(Git 주소) 트리에서는 간편 수정·되돌리기 비활성 (읽기 전용).
+- 빈 공간 우클릭: `SourceAddress`가 있으면 "🔗 주소로 이동"(웹 주소 → 브라우저, 경로 → 탐색기), 없으면 "📂 탐색기에서 열기". 그 아래 "📂 폴더 선택", "🔗 주소로 연결".
+- 탐색기 테마(`SetWindowTheme "explorer"`)로 화살표 아이콘 사용.
+
+## 이벤트 (MainPopupForm이 구독)
+`StatusMessage`, `QuickEditRequested`, `ChangeFolderRequested`, `ConnectRepositoryRequested`
+
+## 주의
+- UI 스레드에서 경로 확인은 `PathProbe.DirectoryExists` 사용.
+- 파일 내용 읽기는 직접 하지 말고 서비스(`BuildCombinedQuery`)를 거친다 (원격 파일도 같은 경로로 처리됨).
+
+## 공통 규칙 (모든 폴더)
+- 코드에 주석을 쓰지 않는다. 설명이 필요한 내용은 이 폴더의 `AGENT_PROMPT.md`에 적는다.
+- UI 문구는 한국어, 짧고 쉬운 말투("~해요")로 쓴다.
+- 빌드: `dotnet build Accio.csproj` / 테스트: `dotnet test Tests/Accio.Tests.csproj`
+- 배포 exe: `dotnet publish Accio.csproj -c Release -o publish` → `publish/Accio.exe` (단일 파일)
+- 실행 중인 Accio가 있으면 `bin/Debug` exe가 잠겨 빌드가 실패한다. 트레이 아이콘 우클릭 → 종료 후 빌드한다.
+- 작업이 끝나면 이 파일의 "현재 상태 / 남은 일"을 갱신한다.

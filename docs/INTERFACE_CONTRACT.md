@@ -1,21 +1,25 @@
-# Worker 간 공통 인터페이스 계약 (Interface Contract)
+# 인터페이스 계약
 
-모든 Worker는 아래 계약을 기준으로 병렬 개발하며, 임의로 시그니처를 변경하지 않는다.
+폴더 간에 공유하는 시그니처. 바꾸면 이 문서와 사용하는 쪽을 함께 수정한다.
 
-## 1. 공통 모델 (`Models/`)
+## 모델 (`Models/`)
 - `QueryNode`: `Name`, `RelativePath`, `FullPath`, `IsDirectory`, `Children`
-- `AppState`: `LastRootPath`, `IsPinned`, `WindowBounds`, `CustomOrder (Dictionary<string, List<string>>)`, `HiddenPaths (HashSet<string>)`
+- `AppState`: `LastRootPath`, `LastSourceAddress`, `IsPinned`, `WindowBounds`, `CustomOrder`, `HiddenPaths`
 
-## 2. Core 서비스 (`IQueryTreeService` - Worker 1 구현 / Worker 2, 4 소비)
-- `QueryNode LoadTree(string rootPath);`
-- `void SaveCustomOrder(string parentRelPath, List<string> orderedNames);`
-- `void HidePath(string relPath);`
-- `AppState LoadState();`
-- `void SaveState(AppState state);`
-- `event Action TreeChanged;`
+## IQueryTreeService (`Services/Core`)
+- `QueryNode LoadTree(string rootPath)` — rootPath는 로컬/UNC 경로 또는 Git 주소
+- `void SaveCustomOrder(string parentRelPath, List<string> orderedNames)`
+- `void HidePath(string relPath)`
+- `AppState LoadState()` / `void SaveState(AppState state)`
+- `event Action TreeChanged`
 
-## 3. OS & Git 서비스 (`IQueryActionService` - Worker 3 구현 / Worker 2, 4 소비)
-- `string BuildCombinedQuery(IEnumerable<string> fullPaths, string rootPath);`
-- `void CopyToClipboard(string text);`
-- `Task<(bool Success, string Message)> RevertFileAsync(string fullPath);`
-- `Task<(bool Success, string Message)> SyncGitAsync(string rootPath, bool push = false);`
+## IQueryActionService (`Services/OsGit`)
+- `string BuildCombinedQuery(IEnumerable<string> fullPaths, string rootPath)`
+- `void CopyToClipboard(string text)`
+- `Task<(bool Success, string Message)> RevertFileAsync(string fullPath)`
+- `Task<(bool Success, string Message)> SyncGitAsync(string rootPath, bool push = false)`
+
+## 원격 (`Services/Core/Remote`)
+- `RemoteSources.IsRemote(path)`, `RemoteSources.ListTree(url)`, `RemoteSources.ReadFile(fullPath)`, `RemoteSources.ClearCache()`
+- `CloudLinks.GetKind(url)`, `CloudLinks.ResolveMicrosoftUrl(url, folders)`, `CloudLinks.DetectSyncedFolders()`, `CloudLinks.FindGoogleDriveRoot()`
+- `QueryContent.ReadAllBytes(fullPath)`

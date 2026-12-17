@@ -2,16 +2,10 @@ using Accio.Models;
 
 namespace Accio.Services.Core;
 
-/// <summary>
-/// 지정 폴더 아래의 .sql / .txt 파일을 트리로 구성하고,
-/// 사용자 지정 순서 / 숨김 상태를 AppState와 연동하며,
-/// FileSystemWatcher로 변경을 감지해 디바운싱된 TreeChanged 이벤트를 발행한다.
-/// </summary>
 public class FileTreeService : IQueryTreeService, IDisposable
 {
     private static readonly string[] AllowedExtensions =
     {
-        // 사람이 읽을 수 있는 텍스트/스크립트 계열 확장자만 트리에 노출한다 (바이너리 파일 제외).
         ".sql", ".txt", ".md", ".csv", ".json", ".xml", ".yml", ".yaml",
         ".ini", ".cfg", ".conf", ".log", ".ps1", ".bat", ".cmd", ".sh", ".py",
     };
@@ -114,7 +108,6 @@ public class FileTreeService : IQueryTreeService, IDisposable
             };
             BuildChildren(childNode, dirPath, rootPath, state);
 
-            // 숨김/제외로 인해 내용이 없는 디렉터리도 트리에는 표시한다 (빈 폴더 허용).
             entries.Add(childNode);
         }
 
@@ -145,13 +138,8 @@ public class FileTreeService : IQueryTreeService, IDisposable
         parent.Children = SortByCustomOrder(entries, parentRelPath, state);
     }
 
-    /// <summary>
-    /// 원격 주소(Git 저장소, Google Drive, OneDrive/SharePoint/Teams)의 폴더 구조를 내려받지 않고
-    /// API로 읽어 트리를 만든다. 노드의 FullPath는 원격 항목 주소이며, 내용은 <see cref="QueryContent"/>가 필요할 때 받아온다.
-    /// </summary>
     private QueryNode LoadRemoteTree(string rootUrl)
     {
-        // 원격 주소에는 파일 감시가 없다 (🔄 버튼으로 다시 읽음).
         _watcher?.Dispose();
         _watcher = null;
         _watchedRootPath = null;
@@ -188,7 +176,7 @@ public class FileTreeService : IQueryTreeService, IDisposable
             var parent = EnsureNode(parentRel, isDirectory: true);
             if (parent is null)
             {
-                return null; // 숨긴 폴더 아래 항목
+                return null;
             }
 
             var node = new QueryNode
@@ -249,7 +237,6 @@ public class FileTreeService : IQueryTreeService, IDisposable
             }
         }
 
-        // 신규 파일(CustomOrder에 없던 항목)은 맨 뒤에 알파벳 순으로 배치한다.
         result.AddRange(alphabetical.Where(e => byName.ContainsKey(e.Name)));
 
         return result;

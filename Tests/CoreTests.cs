@@ -17,10 +17,6 @@ namespace Accio.Tests
             return root;
         }
 
-        /// <summary>
-        /// FileTreeService가 AppState.CustomOrder에 저장된 순서를 그대로 유지하고,
-        /// 목록에 없는 신규 파일은 알파벳 순으로 맨 뒤에 배치하는지 검증한다.
-        /// </summary>
         [Fact]
         public void LoadTree_PreservesCustomOrder_AndAppendsNewFilesAlphabetically()
         {
@@ -50,7 +46,6 @@ namespace Accio.Tests
 
                 var names = rootNode.Children.Select(c => c.Name).ToList();
 
-                // 명시적 순서(b, a)가 먼저 오고, 나머지(y, z)는 알파벳 순으로 뒤에 온다.
                 Assert.Equal(new[] { "b.sql", "a.sql", "y.sql", "z.sql" }, names);
             }
             finally
@@ -59,10 +54,6 @@ namespace Accio.Tests
             }
         }
 
-        /// <summary>
-        /// AppState.HiddenPaths에 포함된 경로는 트리에서 제외되지만,
-        /// 실제 파일시스템에서는 삭제되지 않아야 한다.
-        /// </summary>
         [Fact]
         public void LoadTree_FiltersHiddenPaths_WithoutDeletingFiles()
         {
@@ -98,9 +89,6 @@ namespace Accio.Tests
             }
         }
 
-        /// <summary>
-        /// 한글 파일명/폴더명이 포함된 경로도 정상적으로 스캔되는지 검증한다.
-        /// </summary>
         [Fact]
         public void LoadTree_HandlesKoreanFileNames()
         {

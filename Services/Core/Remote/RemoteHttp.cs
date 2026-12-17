@@ -3,7 +3,6 @@ using System.Net.Http;
 
 namespace Accio.Services.Core;
 
-/// <summary>원격 요청 실패 (HTTP 상태 코드 포함).</summary>
 public sealed class RemoteHttpException : InvalidOperationException
 {
     public HttpStatusCode Status { get; }
@@ -14,7 +13,6 @@ public sealed class RemoteHttpException : InvalidOperationException
     }
 }
 
-/// <summary>원격 공급자가 쓰는 동기 HTTP 도우미.</summary>
 internal static class RemoteHttp
 {
     public static readonly HttpClient Client = CreateClient();
