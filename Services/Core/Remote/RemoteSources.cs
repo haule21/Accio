@@ -9,7 +9,7 @@ public sealed record RemoteEntry(string RelativePath, bool IsDirectory, string F
 public sealed record RemoteTree(string RootName, IReadOnlyList<RemoteEntry> Entries);
 
 /// <summary>
-/// 원격 소스(Git 저장소, Google Drive, OneDrive/SharePoint/Teams 등) 하나를 담당하는 공급자.
+/// 원격 소스(Git 저장소) 하나를 담당하는 공급자.
 /// 폴더를 내려받지 않고 API로 구조/내용을 직접 읽는다.
 /// </summary>
 public interface IRemoteProvider
@@ -34,26 +34,27 @@ public static class RemoteSources
     private static readonly ConcurrentDictionary<string, byte[]> ContentCache = new();
     private static readonly ConcurrentDictionary<string, string> RelativePaths = new();
 
-    // 순서 중요: 구체적인 호스트를 가진 공급자 먼저, Git(임의 호스트)은 마지막.
+    // 클라우드 드라이브(Teams/SharePoint/OneDrive/Google Drive) 주소는 원격으로 읽지 않고
+    // CloudLinks가 이 PC에 동기화된 로컬 폴더로 바꿔서 연다.
     public static IReadOnlyList<IRemoteProvider> Providers { get; } = new IRemoteProvider[]
     {
-        new GoogleDriveProvider(),
-        new MicrosoftDriveProvider(),
         new GitRepositoryProvider(),
     };
 
-    /// <summary>로컬/UNC 경로가 아니라 원격 주소 형태인지.</summary>
+    /// <summary>
+    /// 로그인 창(Git 자격 증명 관리자)을 띄워도 되는지. GUI 모드에서만 true, MCP 모드는 저장된 로그인만 사용.
+    /// </summary>
+    public static bool AllowInteractive { get; set; }
+
+    /// <summary>API로 직접 읽는 원격 주소(Git 저장소)인지. 로컬/UNC 경로와 클라우드 드라이브 주소는 false.</summary>
     public static bool IsRemote(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path))
+        if (string.IsNullOrWhiteSpace(path) || CloudLinks.GetKind(path) != CloudLinkKind.None)
         {
             return false;
         }
 
-        var text = path.Trim();
-        return text.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-               || text.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-               || RepositorySource.IsRemote(text);
+        return RepositorySource.IsRemote(path.Trim());
     }
 
     public static IRemoteProvider? FindProvider(string? url)

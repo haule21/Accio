@@ -8,6 +8,9 @@ public class AppState
 {
     public string? LastRootPath { get; set; }
 
+    /// <summary>"주소로 연결"로 입력한 원래 주소 (빈 공간 메뉴의 "주소로 이동"에 사용). 폴더를 직접 고르면 null.</summary>
+    public string? LastSourceAddress { get; set; }
+
     public bool IsPinned { get; set; }
 
     public WindowBounds? WindowBounds { get; set; }
