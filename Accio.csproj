@@ -17,8 +17,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- 클라우드 드라이브 로그인 토큰을 Windows DPAPI로 암호화 저장 -->
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <InternalsVisibleTo Include="Accio.Tests" />
   </ItemGroup>
 

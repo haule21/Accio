@@ -55,8 +55,11 @@ public sealed class QueryTreeView : TreeView
     /// </summary>
     public event Action? ChangeFolderRequested;
 
-    /// <summary>빈 공간 우클릭 메뉴에서 "경로 / Git / 클라우드 드라이브 주소 입력..."을 눌렀을 때 발생.</summary>
+    /// <summary>빈 공간 우클릭 메뉴에서 "주소로 연결"을 눌렀을 때 발생.</summary>
     public event Action? ConnectRepositoryRequested;
+
+    /// <summary>"주소로 연결"로 입력한 원래 주소. 있으면 빈 공간 메뉴에 "주소로 이동"이 나온다.</summary>
+    public string? SourceAddress { get; set; }
 
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     private static extern int SetWindowTheme(IntPtr hWnd, string pszSubAppName, string? pszSubIdList);
@@ -102,14 +105,16 @@ public sealed class QueryTreeView : TreeView
             }
         };
 
-        // 빈 공간(항목이 없는 영역) 우클릭 메뉴: 탐색기로 열기 / 다른 폴더 선택.
+        // 빈 공간(항목이 없는 영역) 우클릭 메뉴.
+        // 주소로 연결한 경우에는 "탐색기에서 열기" 대신 "주소로 이동"을 보여준다.
         _emptyAreaMenu = new ContextMenuStrip();
-        var openRootItem = new ToolStripMenuItem("탐색기에서 열기", null, (_, _) => OpenRootInExplorer());
+        var openRootItem = new ToolStripMenuItem("📂 탐색기에서 열기", null, (_, _) => OpenRoot());
         _emptyAreaMenu.Items.Add(openRootItem);
-        _emptyAreaMenu.Items.Add("다른 폴더 선택...", null, (_, _) => ChangeFolderRequested?.Invoke());
-        _emptyAreaMenu.Items.Add("경로 / Git / 클라우드 드라이브 주소 입력...", null, (_, _) => ConnectRepositoryRequested?.Invoke());
+        _emptyAreaMenu.Items.Add(new ToolStripSeparator());
+        _emptyAreaMenu.Items.Add("📂 폴더 선택", null, (_, _) => ChangeFolderRequested?.Invoke());
+        _emptyAreaMenu.Items.Add("🔗 주소로 연결", null, (_, _) => ConnectRepositoryRequested?.Invoke());
         _emptyAreaMenu.Opening += (_, _) =>
-            openRootItem.Text = QueryContent.IsRemote(_rootPath) ? "브라우저에서 열기" : "탐색기에서 열기";
+            openRootItem.Text = string.IsNullOrWhiteSpace(SourceAddress) ? "📂 탐색기에서 열기" : "🔗 주소로 이동";
 
         // 기본 ContextMenuStrip은 지정하지 않고, MouseUp에서 클릭 위치에 따라 두 메뉴 중 하나를 직접 띄운다.
 
@@ -237,17 +242,23 @@ public sealed class QueryTreeView : TreeView
         }
     }
 
-    private void OpenRootInExplorer()
+    private void OpenRoot()
     {
-        if (QueryContent.IsRemote(_rootPath))
+        if (!string.IsNullOrWhiteSpace(SourceAddress))
         {
+            // 주소로 이동: 웹 주소는 브라우저, 드라이브/네트워크 경로는 탐색기로 연다.
             try
             {
-                Process.Start(new ProcessStartInfo(_rootPath) { UseShellExecute = true });
+                var address = SourceAddress.Trim();
+                var psi = Directory.Exists(address)
+                    ? new ProcessStartInfo("explorer.exe", $"\"{address}\"")
+                    : new ProcessStartInfo(address);
+                psi.UseShellExecute = true;
+                Process.Start(psi);
             }
             catch
             {
-                StatusMessage?.Invoke("브라우저를 여는 데 실패했습니다");
+                StatusMessage?.Invoke("주소를 열지 못했어요");
             }
             return;
         }

@@ -7,7 +7,6 @@ using System.Windows.Forms;
 using Accio.Controls;
 using Accio.Models;
 using Accio.Services.Core;
-using Accio.Services.Core.Auth;
 using Accio.Services.OsGit;
 
 namespace Accio.Forms;
@@ -47,7 +46,20 @@ public sealed class MainPopupForm : Form
     private const int ResizeBorderThickness = 4;
 
     private string _rootPath = string.Empty;
+
+    /// <summary>"주소로 연결"로 입력한 원래 주소 (Git/클라우드 주소, 드라이브 경로). 📂로 고른 폴더면 null.</summary>
+    private string? _sourceAddress;
     private bool _isExiting;
+    private bool _disabledTipShown;
+
+    // 헤더 버튼 색상: 켜진 버튼은 기능별 색, 꺼진 버튼은 회색
+    private static readonly Color PinOnBack = Color.FromArgb(255, 217, 102), PinOnBorder = Color.FromArgb(212, 160, 23);
+    private static readonly Color NeutralBack = Color.White, NeutralBorder = Color.FromArgb(200, 200, 200);
+    private static readonly Color FolderBack = Color.FromArgb(220, 234, 254), FolderBorder = Color.FromArgb(91, 141, 239);
+    private static readonly Color CopyOnBack = Color.FromArgb(216, 243, 220), CopyOnBorder = Color.FromArgb(64, 160, 96);
+    private static readonly Color CopyOffBack = Color.FromArgb(255, 214, 214), CopyOffBorder = Color.FromArgb(217, 83, 79);
+    private static readonly Color SyncBack = Color.FromArgb(205, 239, 239), SyncBorder = Color.FromArgb(42, 157, 157);
+    private static readonly Color DisabledBack = Color.FromArgb(214, 214, 214), DisabledBorder = Color.FromArgb(168, 168, 168);
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
@@ -87,32 +99,23 @@ public sealed class MainPopupForm : Form
         _toolTip = new ToolTip { AutoPopDelay = 6000, InitialDelay = 300, ReshowDelay = 100 };
 
         _headerPanel = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = SystemColors.ControlLight };
-        _pinButton = new Button { Text = "📌", Width = 32, Dock = DockStyle.Left };
-        _folderButton = new Button { Text = "📁", Width = 32, Dock = DockStyle.Left };
-        _gitSyncButton = new Button { Text = "🔄", Width = 32, Dock = DockStyle.Left };
-        _copyLockButton = new Button { Text = "📋", Width = 32, Dock = DockStyle.Left };
-        _closeButton = new Button { Text = "✕", Width = 32, Dock = DockStyle.Right };
+        _pinButton = CreateHeaderButton("📌", DockStyle.Left);
+        _folderButton = CreateHeaderButton("📁", DockStyle.Left);
+        _gitSyncButton = CreateHeaderButton("🔄", DockStyle.Left);
+        _copyLockButton = CreateHeaderButton("📋", DockStyle.Left);
+        _closeButton = CreateHeaderButton("✕", DockStyle.Right);
 
         _pinButton.Click += PinButton_Click;
         _folderMenu = new ContextMenuStrip();
-        _folderMenu.Items.Add("📂 로컬 폴더 선택...", null, (_, _) => SelectLocalFolder());
-        _folderMenu.Items.Add("🌐 경로 / Git / 클라우드 드라이브 주소 입력...", null, (_, _) => ConnectSource());
-        _folderMenu.Items.Add(new ToolStripSeparator());
-        _folderMenu.Items.Add("🔑 계정 연결 (Google Drive / OneDrive·SharePoint·Teams)...", null, (_, _) => ShowAccounts());
+        _folderMenu.Items.Add("📂 폴더 선택", null, (_, _) => SelectLocalFolder());
+        _folderMenu.Items.Add("🔗 주소로 연결", null, (_, _) => ConnectSource());
         _folderButton.Click += FolderButton_Click;
         _gitSyncButton.Click += GitSyncButton_Click;
         _copyLockButton.Click += CopyLockButton_Click;
         _closeButton.Click += (_, _) => HideToTray();
 
-        _toolTip.SetToolTip(_pinButton, "창을 항상 다른 창 위에 고정합니다 (다시 누르면 해제)");
-        _toolTip.SetToolTip(_folderButton, "쿼리를 불러올 폴더를 선택하거나, 드라이브 경로 / Git / 클라우드 드라이브 주소를 입력합니다");
-        _toolTip.SetToolTip(_closeButton, "창을 닫지 않고 트레이로 숨깁니다 (트레이 아이콘을 더블클릭하면 다시 열림)");
-
-        // 비활성화된 버튼은 회색으로 덮어 한눈에 구분되게 한다.
-        foreach (var b in new[] { _pinButton, _folderButton, _gitSyncButton, _copyLockButton })
-        {
-            ApplyDisabledLook(b);
-        }
+        _toolTip.SetToolTip(_folderButton, "폴더 열기 · 주소로 연결");
+        _toolTip.SetToolTip(_closeButton, "트레이로 숨기기");
 
         // Dock.Left 컨트롤은 추가 역순으로 배치되므로 순서에 유의
         _headerPanel.Controls.Add(_closeButton);
@@ -123,6 +126,10 @@ public sealed class MainPopupForm : Form
 
         // 헤더 패널의 빈 배경(버튼이 아닌 영역)을 드래그하면 창이 이동한다.
         _headerPanel.MouseDown += HeaderPanel_MouseDown;
+
+        // 꺼진 버튼에는 툴팁이 뜨지 않으므로, 헤더에서 마우스 위치를 보고 직접 안내한다.
+        _headerPanel.MouseMove += HeaderPanel_MouseMove;
+        _headerPanel.MouseLeave += (_, _) => HideDisabledTip();
 
         _statusLabel = new Label
         {
@@ -147,7 +154,7 @@ public sealed class MainPopupForm : Form
         Controls.Add(_statusLabel);
         Controls.Add(_headerPanel);
 
-        UpdateCopyLockButtonAppearance();
+        UpdateHeaderButtons();
 
         _statusClearTimer = new System.Windows.Forms.Timer { Interval = 2500 };
         _statusClearTimer.Tick += (_, _) =>
@@ -179,7 +186,6 @@ public sealed class MainPopupForm : Form
         _notifyIcon.DoubleClick += (_, _) => RestoreFromTray();
 
         _treeService.TreeChanged += OnTreeChanged;
-        CloudAuth.InteractiveLoginStarting += OnInteractiveLoginStarting;
 
         Load += MainPopupForm_Load;
         FormClosing += MainPopupForm_FormClosing;
@@ -189,15 +195,16 @@ public sealed class MainPopupForm : Form
     {
         var state = _treeService.LoadState();
         _rootPath = state.LastRootPath ?? string.Empty;
+        _sourceAddress = string.IsNullOrWhiteSpace(state.LastSourceAddress) ? null : state.LastSourceAddress;
+        _treeView.SourceAddress = _sourceAddress;
         TopMost = state.IsPinned;
-        UpdatePinButtonAppearance();
 
         if (state.WindowBounds is { } wb && wb.Width > 0 && wb.Height > 0)
         {
             Bounds = new Rectangle(wb.X, wb.Y, wb.Width, wb.Height);
         }
 
-        UpdateSyncButtonState();
+        UpdateHeaderButtons();
         if (!string.IsNullOrEmpty(_rootPath))
         {
             _ = ReloadTreeAsync(showErrorDialog: false);
@@ -242,6 +249,7 @@ public sealed class MainPopupForm : Form
     {
         var state = _treeService.LoadState();
         state.LastRootPath = _rootPath;
+        state.LastSourceAddress = _sourceAddress;
         state.IsPinned = TopMost;
         state.WindowBounds = new Accio.Models.WindowBounds
         {
@@ -307,34 +315,41 @@ public sealed class MainPopupForm : Form
         SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
     }
 
+    private void HeaderPanel_MouseMove(object? sender, MouseEventArgs e)
+    {
+        var overDisabledSync = !_gitSyncButton.Enabled && _gitSyncButton.Bounds.Contains(e.Location);
+        if (overDisabledSync && !_disabledTipShown)
+        {
+            _toolTip.Show("새로고침 · Git 주소로 연결했을 때만 사용", _headerPanel, e.X + 12, e.Y + 18, 4000);
+            _disabledTipShown = true;
+        }
+        else if (!overDisabledSync)
+        {
+            HideDisabledTip();
+        }
+    }
+
+    private void HideDisabledTip()
+    {
+        if (_disabledTipShown)
+        {
+            _toolTip.Hide(_headerPanel);
+            _disabledTipShown = false;
+        }
+    }
+
     private void CopyLockButton_Click(object? sender, EventArgs e)
     {
         _treeView.CopyDisabled = !_treeView.CopyDisabled;
-        UpdateCopyLockButtonAppearance();
-        ShowStatus(_treeView.CopyDisabled ? "🔒 복사 비활성화됨 (클릭해도 복사 안 됨)" : "📋 복사 다시 활성화됨");
-    }
-
-    private void UpdateCopyLockButtonAppearance()
-    {
-        _copyLockButton.Text = _treeView.CopyDisabled ? "🔒" : "📋";
-        _copyLockButton.BackColor = _treeView.CopyDisabled ? Color.FromArgb(255, 190, 190) : SystemColors.Control;
-        _toolTip.SetToolTip(
-            _copyLockButton,
-            _treeView.CopyDisabled
-                ? "복사 잠금 해제 (다시 누르면 클릭 시 복사가 동작합니다)"
-                : "클릭해도 클립보드에 복사되지 않도록 잠급니다 (훑어보기 전용)");
+        UpdateHeaderButtons();
+        ShowStatus(_treeView.CopyDisabled ? "🔒 클릭해도 복사 안 함" : "📋 클릭하면 복사");
     }
 
     private void PinButton_Click(object? sender, EventArgs e)
     {
         TopMost = !TopMost;
-        UpdatePinButtonAppearance();
+        UpdateHeaderButtons();
         SaveCurrentState();
-    }
-
-    private void UpdatePinButtonAppearance()
-    {
-        _pinButton.BackColor = TopMost ? Color.FromArgb(255, 230, 150) : SystemColors.Control;
     }
 
     private void FolderButton_Click(object? sender, EventArgs e)
@@ -346,56 +361,131 @@ public sealed class MainPopupForm : Form
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = "쿼리 루트 폴더 선택",
-            SelectedPath = _rootPath,
+            Description = "쿼리 폴더 선택",
+            SelectedPath = Directory.Exists(_rootPath) ? _rootPath : string.Empty,
         };
 
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
-            _rootPath = dialog.SelectedPath;
+            SetSource(dialog.SelectedPath, address: null);
             SaveCurrentState();
-            UpdateSyncButtonState();
             _ = ReloadTreeAsync(showErrorDialog: true);
         }
     }
 
+    private void SetSource(string rootPath, string? address)
+    {
+        _rootPath = rootPath;
+        _sourceAddress = address;
+        _treeView.SourceAddress = address;
+        UpdateHeaderButtons();
+    }
+
     /// <summary>
-    /// 드라이브/UNC 경로 또는 Git 저장소 주소를 직접 입력받아 연결한다.
-    /// Git 주소는 clone 없이 API로 폴더 구조를 바로 읽어온다.
+    /// 🔗 주소로 연결: 드라이브/네트워크 경로, Git 저장소 주소, 클라우드 드라이브 주소.
+    /// - Git 주소: 내려받지 않고 API로 바로 읽는다 (비공개면 이 PC의 Git 로그인 사용).
+    /// - Teams/SharePoint/OneDrive/Google Drive 주소: 이 PC에 동기화된 폴더를 찾아 연다 (로그인은 동기화 앱이 이미 처리).
     /// </summary>
     private async void ConnectSource()
     {
-        using var form = new SourceInputForm(_rootPath);
+        using var form = new SourceInputForm(_sourceAddress ?? _rootPath);
         if (form.ShowDialog(this) != DialogResult.OK)
         {
             return;
         }
 
-        var previous = _rootPath;
-        var source = form.Source;
-        _rootPath = QueryContent.IsRemote(source) ? source.TrimEnd('/') : Path.GetFullPath(source);
-        UpdateSyncButtonState();
+        var address = form.Source;
+        var rootPath = ResolveAddress(address);
+        if (rootPath is null)
+        {
+            return;
+        }
+
+        var (previousRoot, previousAddress) = (_rootPath, _sourceAddress);
+        SetSource(rootPath, address);
 
         if (await ReloadTreeAsync(showErrorDialog: true))
         {
             SaveCurrentState();
+            if (CloudLinks.GetKind(address) != CloudLinkKind.None)
+            {
+                ShowStatus("✅ PC에 동기화된 폴더로 열었어요");
+            }
         }
         else
         {
-            _rootPath = previous;
-            UpdateSyncButtonState();
+            SetSource(previousRoot, previousAddress);
         }
     }
 
-    /// <summary>
-    /// 🔄 버튼은 Git 주소로 연결했을 때만 켠다 (원격에서 다시 읽기).
-    /// 로컬/드라이브 폴더를 선택한 경우에는 git pull을 쓰지 않으므로 비활성화한다.
-    /// </summary>
-    private void UpdateSyncButtonState()
+    /// <summary>입력한 주소를 실제로 열 루트(로컬 경로 또는 Git 주소)로 바꾼다. 열 수 없으면 안내 후 null.</summary>
+    private string? ResolveAddress(string address)
     {
-        var remote = QueryContent.IsRemote(_rootPath);
-        _gitSyncButton.Enabled = remote;
-        _toolTip.SetToolTip(_gitSyncButton, remote ? "원격(Git 저장소 / 클라우드 드라이브)에서 폴더 구조와 내용을 다시 읽어옵니다" : string.Empty);
+        switch (CloudLinks.GetKind(address))
+        {
+            case CloudLinkKind.Microsoft:
+            {
+                if (CloudLinks.IsOpaqueShareLink(address))
+                {
+                    AskOpenInBrowser(address,
+                        "공유 링크는 폴더 위치가 숨겨져 있어 바로 열 수 없어요.\n\n" +
+                        "1. 브라우저에서 링크를 열고 [동기화] 또는 [내 파일에 바로 가기 추가]를 누르세요.\n" +
+                        "2. 그다음 브라우저 주소창의 주소를 붙여넣거나, '이 PC의 클라우드 폴더'에서 고르세요.");
+                    return null;
+                }
+
+                var local = CloudLinks.ResolveMicrosoftUrl(address, CloudLinks.DetectSyncedFolders());
+                if (local is not null && Directory.Exists(local))
+                {
+                    return local;
+                }
+
+                AskOpenInBrowser(address,
+                    "이 폴더가 아직 PC에 동기화되어 있지 않아요.\n\n" +
+                    "브라우저에서 폴더를 열고 [동기화] 또는 [내 파일에 바로 가기 추가]를 누른 뒤 다시 연결해 주세요.\n" +
+                    "(로그인은 PC의 OneDrive 앱이 처리하므로 Accio에는 따로 필요 없어요)");
+                return null;
+            }
+
+            case CloudLinkKind.GoogleDrive:
+            {
+                var googleRoot = CloudLinks.FindGoogleDriveRoot();
+                if (googleRoot is null)
+                {
+                    AskOpenInBrowser("https://www.google.com/drive/download/",
+                        "Google Drive 폴더는 'PC용 Google Drive'를 설치하면 로그인 없이 열 수 있어요.\n설치 페이지를 열까요?",
+                        askOnly: true);
+                    return null;
+                }
+
+                using var dialog = new FolderBrowserDialog
+                {
+                    Description = "PC의 Google Drive에서 같은 폴더를 고르세요",
+                    UseDescriptionForTitle = true,
+                    SelectedPath = googleRoot,
+                };
+                return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
+            }
+
+            default:
+                return QueryContent.IsRemote(address) ? address.TrimEnd('/') : Path.GetFullPath(address);
+        }
+    }
+
+    private void AskOpenInBrowser(string url, string message, bool askOnly = false)
+    {
+        var text = askOnly ? message : message + "\n\n지금 브라우저에서 열까요?";
+        if (MessageBox.Show(this, text, "주소로 연결", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch
+            {
+                ShowStatus("브라우저를 열지 못했어요");
+            }
+        }
     }
 
     private async void GitSyncButton_Click(object? sender, EventArgs e)
@@ -411,12 +501,12 @@ public sealed class MainPopupForm : Form
             RemoteSources.ClearCache();
             if (await ReloadTreeAsync(showErrorDialog: false))
             {
-                ShowStatus("🔄 원격에서 다시 읽어왔습니다");
+                ShowStatus("🔄 새로 불러왔어요");
             }
         }
         finally
         {
-            UpdateSyncButtonState();
+            UpdateHeaderButtons();
         }
     }
 
@@ -436,7 +526,7 @@ public sealed class MainPopupForm : Form
         if (remote)
         {
             Cursor = Cursors.WaitCursor;
-            _statusLabel.Text = "⏳ 원격에서 폴더 구조를 읽는 중...";
+            _statusLabel.Text = "⏳ 불러오는 중...";
         }
 
         try
@@ -450,20 +540,9 @@ public sealed class MainPopupForm : Form
             _treeView.ReloadTree(root, rootPath);
             if (remote)
             {
-                ShowStatus($"✅ {root.Name} 불러옴 (원격, 읽기 전용)");
+                ShowStatus($"✅ {root.Name} 불러옴 (읽기 전용)");
             }
             return true;
-        }
-        catch (AuthNotConfiguredException ex) when (showErrorDialog)
-        {
-            _statusLabel.Text = string.Empty;
-            var answer = MessageBox.Show(this, ex.Message + "\n\n지금 계정 연결 화면을 열까요?", "계정 연결 필요",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Information);
-            if (answer == DialogResult.Yes && ShowAccounts() && string.Equals(rootPath, _rootPath, StringComparison.Ordinal))
-            {
-                return await ReloadTreeAsync(showErrorDialog: true);
-            }
-            return false;
         }
         catch (Exception ex)
         {
@@ -487,30 +566,22 @@ public sealed class MainPopupForm : Form
         }
     }
 
-    /// <summary>🔑 계정 연결 화면. 저장 후 닫으면 true.</summary>
-    private bool ShowAccounts()
-    {
-        using var form = new AccountsForm();
-        return form.ShowDialog(this) == DialogResult.OK;
-    }
+    // ----- 헤더 버튼 모양 -----
 
-    private void OnInteractiveLoginStarting(string providerName)
+    private static Button CreateHeaderButton(string text, DockStyle dock)
     {
-        if (InvokeRequired)
+        var button = new Button
         {
-            BeginInvoke(new Action(() => OnInteractiveLoginStarting(providerName)));
-            return;
-        }
+            Text = text,
+            Width = 34,
+            Dock = dock,
+            FlatStyle = FlatStyle.Flat,
+            Cursor = Cursors.Hand,
+            Margin = Padding.Empty,
+        };
+        button.FlatAppearance.BorderSize = 1;
 
-        _statusClearTimer.Stop();
-        _statusLabel.Text = $"🔑 브라우저에서 {providerName} 로그인을 완료해 주세요...";
-    }
-
-    /// <summary>
-    /// 비활성화 상태일 때 버튼 위를 반투명 회색으로 덮고 회색 테두리를 그려, 눌리지 않는 버튼임이 확실히 보이게 한다.
-    /// </summary>
-    private static void ApplyDisabledLook(Button button)
-    {
+        // 꺼진 버튼: 회색 바탕 위에 반투명 회색을 한 번 더 덮어 아이콘까지 흐리게 보이게 한다.
         button.EnabledChanged += (_, _) => button.Invalidate();
         button.Paint += (_, e) =>
         {
@@ -519,11 +590,70 @@ public sealed class MainPopupForm : Form
                 return;
             }
 
-            using var overlay = new SolidBrush(Color.FromArgb(215, 160, 160, 160));
+            using var overlay = new SolidBrush(Color.FromArgb(150, DisabledBack));
             e.Graphics.FillRectangle(overlay, button.ClientRectangle);
-            using var border = new Pen(Color.FromArgb(120, 120, 120));
+            using var border = new Pen(DisabledBorder);
             e.Graphics.DrawRectangle(border, 0, 0, button.Width - 1, button.Height - 1);
         };
+        return button;
+    }
+
+    private static void SetButtonColors(Button button, Color back, Color border, Color? hover = null)
+    {
+        button.BackColor = back;
+        button.FlatAppearance.BorderColor = border;
+        button.FlatAppearance.MouseOverBackColor = hover ?? Blend(back, Color.Black, 0.08f);
+        button.FlatAppearance.MouseDownBackColor = Blend(back, Color.Black, 0.16f);
+        button.Cursor = button.Enabled ? Cursors.Hand : Cursors.Default;
+    }
+
+    private static Color Blend(Color a, Color b, float t)
+        => Color.FromArgb(
+            (int)(a.R + (b.R - a.R) * t),
+            (int)(a.G + (b.G - a.G) * t),
+            (int)(a.B + (b.B - a.B) * t));
+
+    /// <summary>
+    /// 상태에 맞게 헤더 버튼 색과 툴팁을 갱신한다.
+    /// 켜진 버튼 = 기능별 색(노랑 고정 / 파랑 폴더 / 초록·빨강 복사 / 청록 새로고침), 꺼진 버튼 = 회색.
+    /// </summary>
+    private void UpdateHeaderButtons()
+    {
+        // 📌 고정
+        if (TopMost)
+        {
+            SetButtonColors(_pinButton, PinOnBack, PinOnBorder);
+        }
+        else
+        {
+            SetButtonColors(_pinButton, NeutralBack, NeutralBorder);
+        }
+        _toolTip.SetToolTip(_pinButton, TopMost ? "고정됨 · 눌러서 해제" : "항상 위에 고정");
+
+        // 📁 폴더
+        SetButtonColors(_folderButton, FolderBack, FolderBorder);
+
+        // 📋 복사
+        var copyOn = !_treeView.CopyDisabled;
+        _copyLockButton.Text = copyOn ? "📋" : "🔒";
+        SetButtonColors(_copyLockButton, copyOn ? CopyOnBack : CopyOffBack, copyOn ? CopyOnBorder : CopyOffBorder);
+        _toolTip.SetToolTip(_copyLockButton, copyOn ? "클릭하면 복사 · 눌러서 끄기" : "복사 꺼짐 · 눌러서 켜기");
+
+        // 🔄 새로고침: Git 주소로 연결했을 때만 켜짐
+        var syncOn = QueryContent.IsRemote(_rootPath);
+        _gitSyncButton.Enabled = syncOn;
+        if (syncOn)
+        {
+            SetButtonColors(_gitSyncButton, SyncBack, SyncBorder);
+        }
+        else
+        {
+            SetButtonColors(_gitSyncButton, DisabledBack, DisabledBorder);
+        }
+        _toolTip.SetToolTip(_gitSyncButton, syncOn ? "새로고침" : string.Empty);
+
+        // ✕ 닫기: 마우스를 올리면 빨갛게
+        SetButtonColors(_closeButton, NeutralBack, NeutralBorder, Color.FromArgb(248, 201, 201));
     }
 
     private void OnTreeChanged()
@@ -576,7 +706,6 @@ public sealed class MainPopupForm : Form
         if (disposing)
         {
             _treeService.TreeChanged -= OnTreeChanged;
-            CloudAuth.InteractiveLoginStarting -= OnInteractiveLoginStarting;
             _folderMenu.Dispose();
             _notifyIcon.Dispose();
             _statusClearTimer.Dispose();

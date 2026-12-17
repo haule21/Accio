@@ -26,9 +26,9 @@ namespace Accio
             IQueryTreeService treeService = new FileTreeService();
             IQueryActionService actionService = new QueryActionService();
 
-            // 클라우드 드라이브(Google/Microsoft) 브라우저 로그인은 GUI 모드에서만 띄운다.
-            // MCP 모드는 GUI에서 로그인해 저장된 토큰만 사용한다.
-            Accio.Services.Core.Auth.CloudAuth.AllowInteractive = !isMcpMode;
+            // 비공개 Git 저장소 로그인 창(Git 자격 증명 관리자)은 GUI 모드에서만 띄운다.
+            // MCP 모드는 이 PC의 Git에 이미 저장된 로그인 정보만 사용한다.
+            Accio.Services.Core.RemoteSources.AllowInteractive = !isMcpMode;
 
             if (isMcpMode)
             {

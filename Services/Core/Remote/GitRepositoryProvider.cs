@@ -7,7 +7,8 @@ namespace Accio.Services.Core;
 
 /// <summary>
 /// clone 없이 GitHub / GitLab REST API로 원격 저장소의 폴더 구조와 파일 내용을 직접 읽는다 (git 설치 불필요).
-/// 비공개 저장소는 환경변수 GITHUB_TOKEN(또는 GH_TOKEN) / GITLAB_TOKEN 을 사용한다.
+/// 비공개 저장소는 이 PC의 Git 로그인(Git 자격 증명 관리자)을 그대로 쓴다. 별도 API 키가 필요 없다.
+/// (환경변수 GITHUB_TOKEN / GH_TOKEN / GITLAB_TOKEN 이 있으면 그것을 우선 사용)
 /// </summary>
 public sealed class GitRepositoryProvider : IRemoteProvider
 {
@@ -58,7 +59,8 @@ public sealed class GitRepositoryProvider : IRemoteProvider
             ? $"https://raw.githubusercontent.com/{source.ProjectPath}/{Uri.EscapeDataString(source.Branch)}/{escapedPath}"
             : $"{GitLabApi(source)}/repository/files/{Uri.EscapeDataString(source.SubPath)}/raw?ref={Uri.EscapeDataString(source.Branch)}";
 
-        return RemoteHttp.GetBytes(url, source.Host, configure: r => AddToken(source, r), describeError: s => Describe(source, s));
+        using var response = Send(source, url);
+        return RemoteHttp.ReadBytes(response);
     }
 
     private sealed record GitEntry(string Path, bool IsDirectory);
@@ -68,7 +70,7 @@ public sealed class GitRepositoryProvider : IRemoteProvider
     private static List<GitEntry> ListGitHubTree(RepositorySource source, string branch)
     {
         var url = $"https://api.github.com/repos/{source.ProjectPath}/git/trees/{Uri.EscapeDataString(branch)}?recursive=1";
-        using var doc = RemoteHttp.GetJson(url, source.Host, configure: r => AddToken(source, r), describeError: s => Describe(source, s));
+        using var doc = GetJson(source, url);
 
         var result = new List<GitEntry>();
         foreach (var item in doc.RootElement.GetProperty("tree").EnumerateArray())
@@ -97,7 +99,7 @@ public sealed class GitRepositoryProvider : IRemoteProvider
         while (!string.IsNullOrEmpty(page))
         {
             var url = $"{GitLabApi(source)}/repository/tree?recursive=true&per_page=100&ref={Uri.EscapeDataString(branch)}{pathQuery}&page={page}";
-            using var response = RemoteHttp.Send(url, source.Host, configure: r => AddToken(source, r), describeError: s => Describe(source, s));
+            using var response = Send(source, url);
             page = response.Headers.TryGetValues("X-Next-Page", out var next) ? next.FirstOrDefault() : null;
 
             using var doc = System.Text.Json.JsonDocument.Parse(RemoteHttp.ReadBytes(response));
@@ -134,44 +136,63 @@ public sealed class GitRepositoryProvider : IRemoteProvider
         var url = source.Kind == RepositoryHostKind.GitHub
             ? $"https://api.github.com/repos/{source.ProjectPath}"
             : GitLabApi(source);
-        using var doc = RemoteHttp.GetJson(url, source.Host, configure: r => AddToken(source, r), describeError: s => Describe(source, s));
+        using var doc = GetJson(source, url);
         var branch = doc.RootElement.GetProperty("default_branch").GetString()
                      ?? throw new InvalidOperationException("저장소의 기본 브랜치를 알 수 없습니다.");
         DefaultBranchCache[key] = branch;
         return branch;
     }
 
-    private static void AddToken(RepositorySource source, HttpRequestMessage request)
+    private static System.Text.Json.JsonDocument GetJson(RepositorySource source, string url)
     {
-        if (source.Kind == RepositoryHostKind.GitHub)
+        using var response = Send(source, url);
+        return System.Text.Json.JsonDocument.Parse(RemoteHttp.ReadBytes(response));
+    }
+
+    /// <summary>
+    /// 먼저 (공개 저장소처럼) 그대로 요청하고, 401/403/404면 이 PC의 Git 로그인 정보를 가져와 한 번 더 시도한다.
+    /// (GitHub는 권한 없는 비공개 저장소에 404를 돌려준다)
+    /// </summary>
+    private static HttpResponseMessage Send(RepositorySource source, string url)
+    {
+        try
         {
-            var token = Environment.GetEnvironmentVariable("GITHUB_TOKEN") ?? Environment.GetEnvironmentVariable("GH_TOKEN");
-            if (!string.IsNullOrWhiteSpace(token))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            }
+            return RemoteHttp.Send(url, source.Host, r => AddToken(source, r), s => Describe(source, s));
         }
-        else
+        catch (RemoteHttpException ex) when (
+            ex.Status is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+            && EnvToken(source) is null
+            && GitCredentialHelper.TryLoad(source.Host, RemoteSources.AllowInteractive))
         {
-            var token = Environment.GetEnvironmentVariable("GITLAB_TOKEN");
-            if (!string.IsNullOrWhiteSpace(token))
-            {
-                request.Headers.Add("PRIVATE-TOKEN", token);
-            }
+            return RemoteHttp.Send(url, source.Host, r => AddToken(source, r), s => Describe(source, s));
         }
     }
 
-    private static string? Describe(RepositorySource source, HttpStatusCode status)
+    private static string? EnvToken(RepositorySource source)
     {
-        var tokenVar = source.Kind == RepositoryHostKind.GitHub ? "GITHUB_TOKEN" : "GITLAB_TOKEN";
-        return status switch
-        {
-            HttpStatusCode.NotFound =>
-                $"저장소/브랜치/경로를 찾을 수 없습니다. 주소를 확인해 주세요. (비공개 저장소라면 환경변수 {tokenVar} 필요)",
-            HttpStatusCode.Unauthorized => $"인증이 필요합니다. 환경변수 {tokenVar}를 설정해 주세요.",
-            HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests =>
-                $"{source.Host} 요청이 거부되었습니다(요청 한도 초과 가능). 잠시 후 다시 시도하거나 환경변수 {tokenVar}를 설정해 주세요.",
-            _ => null,
-        };
+        var token = source.Kind == RepositoryHostKind.GitHub
+            ? Environment.GetEnvironmentVariable("GITHUB_TOKEN") ?? Environment.GetEnvironmentVariable("GH_TOKEN")
+            : Environment.GetEnvironmentVariable("GITLAB_TOKEN");
+        return string.IsNullOrWhiteSpace(token) ? null : token;
     }
+
+    private static void AddToken(RepositorySource source, HttpRequestMessage request)
+    {
+        var token = EnvToken(source) ?? GitCredentialHelper.GetCached(source.Host);
+        if (token is not null)
+        {
+            // GitHub / GitLab 모두 Bearer 토큰(OAuth·개인 액세스 토큰)을 받는다.
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+    }
+
+    private static string? Describe(RepositorySource source, HttpStatusCode status) => status switch
+    {
+        HttpStatusCode.NotFound or HttpStatusCode.Unauthorized =>
+            "저장소를 찾을 수 없거나 접근 권한이 없습니다. 주소를 확인해 주세요.\n" +
+            "비공개 저장소라면 이 PC의 Git에 로그인되어 있어야 합니다 (Git for Windows 설치 후 다시 시도하면 로그인 창이 뜹니다).",
+        HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests =>
+            $"{source.Host} 요청이 잠시 제한되었습니다. 잠시 후 다시 시도해 주세요.",
+        _ => null,
+    };
 }
