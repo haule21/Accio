@@ -1,13 +1,11 @@
-Accio Non-Commercial, No-Derivatives Source-Available License
-Version 1.0
+Accio Non-Commercial Source-Available License
+Version 1.1
 
 Copyright (c) 2026 haule21. All rights reserved.
 
 This is a custom, non-standard license. It is NOT an OSI-approved open
 source license, and it is NOT the MIT License, despite living in a public
-GitHub repository. The source code is published here so that people can
-read it, run it for themselves, and learn from it — not so that it (or
-anything substantially similar to it) can be reused, rebranded, or sold.
+GitHub repository.
 
 1. Definitions
    "Software" means the source code, object code, binaries, documentation,
@@ -18,31 +16,37 @@ anything substantially similar to it) can be reused, rebranded, or sold.
 2. Grant of Rights (Permitted Uses)
    Subject to the restrictions below, You are permitted, free of charge, to:
    a) View, read, and study the Software's source code.
-   b) Download, build, and run the Software for your own personal,
-      private, non-commercial use.
-   c) Fork or clone this repository on GitHub solely for the purposes of
-      (a) and (b), or to submit bug reports, bug fixes, and improvements
-      back to this project via pull requests.
+   b) Download, build, and run the Software, including for your own
+      personal or internal business use (e.g. inside your own company,
+      for your own work), free of charge.
+   c) Fork or clone this repository, and modify your own copy for your
+      own use (personal or internal).
+   d) Submit bug reports, bug fixes, and improvements back to this
+      project via pull requests.
 
 3. Restrictions (Prohibited Uses)
    Unless you have obtained prior written permission from the copyright
    holder, You may NOT:
-   a) Use the Software, in whole or in part, for any commercial purpose,
-      including but not limited to selling it, bundling it into a paid
-      product or service, or using it to provide a paid service to others.
-   b) Copy, extract, or reuse any portion of the Software's source code in
-      any other project, product, or service — commercial or
-      non-commercial.
-   c) Create, publish, or distribute a derivative work, fork, port,
-      reimplementation, or any software that is substantially similar to
-      the Software (in design, feature set, or user experience), whether
-      or not any original source code is copied, for any purpose
-      (commercial or non-commercial), without prior written permission
-      from the copyright holder.
-   d) Remove or alter any copyright, trademark, or attribution notices
-      contained in the Software.
-   e) Sublicense, rent, lease, or otherwise transfer any of the rights
-      granted under this License to any third party.
+   a) Sell the Software, charge for access to it, or otherwise use it (or
+      a modified/derivative version of it) as a paid product or paid
+      service offered to third parties. ("Internal business use" under
+      Section 2(b) is fine; reselling it or operating it as a service for
+      others is not.)
+   b) Redistribute the Software's source code, or a modified/derivative
+      version of it, publicly (e.g. publishing your fork, bundling it into
+      another publicly distributed product) without prior written
+      permission. Private/internal forks and modifications are fine.
+   c) Use the name "Accio", its logo, or branding to market, label, or
+      promote your own product or service, or in a way that could suggest
+      your product is this project or is endorsed by its author.
+   d) Remove or alter copyright, author, or attribution notices contained
+      in the Software when redistributing any permitted copy of it.
+
+   This License restricts copying/redistributing/selling this codebase
+   and its name/branding. It does NOT, and legally cannot, stop someone
+   else from independently writing their own, unrelated software that
+   happens to solve a similar problem or work in a similar way — ideas
+   and functionality are not something a license like this can own.
 
 4. No Warranty
    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
@@ -63,21 +67,28 @@ anything substantially similar to it) can be reused, rebranded, or sold.
 ------------------------------------------------------------------------
 (비공식 한글 요약 — 법적 효력은 위 영문 본문이 우선합니다)
 
-이 라이선스는 MIT 라이선스가 아닙니다. 코드를 공개하는 이유는 "읽고
-배우고 개인적으로 써보라"는 것이지, "복사해서 상업적으로 쓰거나
-비슷하게라도 다시 만들어도 된다"는 뜻이 아닙니다.
+이 라이선스는 MIT 라이선스가 아닙니다.
 
 허용:
 - 소스코드를 읽고 공부하는 것
-- 직접 빌드해서 개인적/비상업적으로 사용하는 것
+- 직접 빌드해서 개인적으로, 또는 회사 내부 업무용으로 무료로 쓰는 것
+- 포크해서 자기 것만 쓰기 위해 수정하는 것 (공개 배포만 아니면 OK)
 - 버그 수정이나 개선 사항을 Pull Request로 기여하는 것
 
 금지 (저작권자의 사전 서면 허락 없이는):
-- 상업적 목적으로 이 소프트웨어(또는 그 일부)를 사용/판매/서비스에 포함
-- 소스코드 일부라도 다른 프로젝트에 복사/재사용
-- 코드를 베끼지 않았더라도, 기능/구조/사용자 경험이 실질적으로
-  비슷한 소프트웨어를 만들어 배포하는 것 (상업적이든 비상업적이든)
-- 저작권 표시 삭제/변경, 재라이선스, 제3자에게 권리 양도
+- 이 소프트웨어(또는 그 수정본)를 판매하거나, 유료 제품/서비스로
+  제3자에게 제공하는 것 (내 회사 안에서 혼자/팀이 쓰는 건 허용,
+  남에게 돈 받고 서비스하는 건 금지)
+- 소스코드나 수정본을 공개적으로 재배포하는 것 (개인 포크/수정은 괜찮지만,
+  그걸 다시 공개로 퍼뜨리거나 다른 공개 제품에 끼워넣는 건 금지)
+- "Accio"라는 이름이나 로고를 자기 제품 홍보에 쓰거나, 이 프로젝트와
+  관련 있는 것처럼 오해하게 만드는 것
+- 저작권 표시를 지우거나 바꾸는 것
+
+이 라이선스는 "코드/이름을 복사·판매·재배포하는 것"을 막을 뿐이며,
+누군가 전혀 이 코드를 보지 않고 **독립적으로** 비슷한 기능의 소프트웨어를
+만드는 것까지 막을 수는 없습니다(아이디어나 기능은 저작권으로 보호되는
+대상이 아니기 때문입니다).
 
 이 라이선스는 변호사의 법률 자문 없이 작성된 비표준 문서입니다. 실제
 법적 분쟁 시 집행 가능성을 높이려면 변호사의 검토를 받는 것을
