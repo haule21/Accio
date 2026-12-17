@@ -28,7 +28,6 @@ public sealed class MainPopupForm : Form
     private readonly Button _folderButton;
     private readonly Button _gitSyncButton;
     private readonly Button _copyLockButton;
-    private readonly Button _closeButton;
     private readonly Button _settingsButton;
     private readonly ToolTip _toolTip;
     private readonly Label _statusLabel;
@@ -100,7 +99,6 @@ public sealed class MainPopupForm : Form
         _folderButton = CreateHeaderButton("📁", DockStyle.Left);
         _gitSyncButton = CreateHeaderButton("🔄", DockStyle.Left);
         _copyLockButton = CreateHeaderButton("📋", DockStyle.Left);
-        _closeButton = CreateHeaderButton("✕", DockStyle.Right);
         _settingsButton = CreateHeaderButton("⚙", DockStyle.Right);
         _settingsButton.Click += (_, _) => OpenSettings();
 
@@ -111,14 +109,11 @@ public sealed class MainPopupForm : Form
         _folderButton.Click += FolderButton_Click;
         _gitSyncButton.Click += GitSyncButton_Click;
         _copyLockButton.Click += CopyLockButton_Click;
-        _closeButton.Click += (_, _) => HideToTray();
 
         _toolTip.SetToolTip(_folderButton, "폴더 열기 · 주소로 연결");
-        _toolTip.SetToolTip(_closeButton, "트레이로 숨기기");
         _toolTip.SetToolTip(_settingsButton, "설정");
 
         _headerPanel.Controls.Add(_settingsButton);
-        _headerPanel.Controls.Add(_closeButton);
         _headerPanel.Controls.Add(_gitSyncButton);
         _headerPanel.Controls.Add(_copyLockButton);
         _headerPanel.Controls.Add(_folderButton);
@@ -225,10 +220,17 @@ public sealed class MainPopupForm : Form
         HideToTray();
     }
 
+    private bool _trayHintShown;
+
     private void HideToTray()
     {
         SaveCurrentState();
         Hide();
+        if (!_trayHintShown)
+        {
+            _trayHintShown = true;
+            _notifyIcon.ShowBalloonTip(3000, "Accio", "트레이에서 계속 실행 중이에요. 아이콘을 더블클릭하면 다시 열려요.", ToolTipIcon.Info);
+        }
     }
 
     private void RestoreFromTray()
@@ -337,6 +339,24 @@ public sealed class MainPopupForm : Form
             Cursor = Cursors.SizeAll,
         };
         title.Location = new Point(picture.Right + 6, (panel.Height - title.PreferredHeight) / 2);
+        var close = new Button
+        {
+            Text = "✕",
+            Dock = DockStyle.Right,
+            Width = 40,
+            FlatStyle = FlatStyle.Flat,
+            ForeColor = Color.White,
+            BackColor = TitleBack,
+            Font = new Font("Segoe UI", 10f),
+            TabStop = false,
+            Cursor = Cursors.Default,
+        };
+        close.FlatAppearance.BorderSize = 0;
+        close.FlatAppearance.MouseOverBackColor = Color.FromArgb(232, 17, 35);
+        close.FlatAppearance.MouseDownBackColor = Color.FromArgb(241, 112, 122);
+        close.Click += (_, _) => HideToTray();
+        _toolTip.SetToolTip(close, "닫기 (트레이에서 계속 실행)");
+        panel.Controls.Add(close);
         panel.Controls.Add(picture);
         panel.Controls.Add(title);
         foreach (Control control in new Control[] { panel, picture, title })
@@ -697,7 +717,6 @@ public sealed class MainPopupForm : Form
         }
         _toolTip.SetToolTip(_gitSyncButton, syncOn ? "새로고침" : string.Empty);
 
-        SetButtonColors(_closeButton, NeutralBack, NeutralBorder, Color.FromArgb(248, 201, 201));
         SetButtonColors(_settingsButton, NeutralBack, NeutralBorder);
     }
 
