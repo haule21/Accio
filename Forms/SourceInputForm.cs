@@ -1,7 +1,9 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Accio.Services.Core;
 
@@ -67,25 +69,47 @@ public sealed class SourceInputForm : Form
             DropDownStyle = ComboBoxStyle.DropDownList,
         };
 
-        var folders = CloudLinks.DetectSyncedFolders();
-        if (folders.Count == 0)
-        {
-            synced.Items.Add("(없음 — OneDrive나 PC용 Google Drive로 동기화한 폴더가 여기 나와요)");
-            synced.Enabled = false;
-        }
-        else
-        {
-            synced.Items.Add("선택하세요");
-            synced.Items.AddRange(folders.Select(f => (object)$"{f.DisplayName}   {f.LocalPath}").ToArray());
-            synced.SelectedIndexChanged += (_, _) =>
-            {
-                if (synced.SelectedIndex > 0)
-                {
-                    _input.Text = folders[synced.SelectedIndex - 1].LocalPath;
-                }
-            };
-        }
+        // 동기화 폴더 찾기는 백그라운드에서 한다 (창이 멈추지 않도록).
+        synced.Items.Add("찾는 중...");
         synced.SelectedIndex = 0;
+        synced.Enabled = false;
+        Shown += async (_, _) =>
+        {
+            List<SyncedFolder> folders;
+            try
+            {
+                folders = await Task.Run(CloudLinks.DetectSyncedFolders);
+            }
+            catch (Exception)
+            {
+                folders = new List<SyncedFolder>();
+            }
+
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            synced.Items.Clear();
+            if (folders.Count == 0)
+            {
+                synced.Items.Add("(없음 — OneDrive나 PC용 Google Drive로 동기화한 폴더가 여기 나와요)");
+            }
+            else
+            {
+                synced.Items.Add("선택하세요");
+                synced.Items.AddRange(folders.Select(f => (object)$"{f.DisplayName}   {f.LocalPath}").ToArray());
+                synced.SelectedIndexChanged += (_, _) =>
+                {
+                    if (synced.SelectedIndex > 0)
+                    {
+                        _input.Text = folders[synced.SelectedIndex - 1].LocalPath;
+                    }
+                };
+                synced.Enabled = true;
+            }
+            synced.SelectedIndex = 0;
+        };
 
         var ok = new Button { Text = "연결", DialogResult = DialogResult.OK, Location = new Point(290, 196), Width = 75 };
         var cancel = new Button { Text = "취소", DialogResult = DialogResult.Cancel, Location = new Point(371, 196), Width = 75 };
@@ -93,10 +117,14 @@ public sealed class SourceInputForm : Form
         ok.Click += (_, _) =>
         {
             var value = Source;
-            if (!IsValid(value))
+            var valid = IsValid(value);
+            if (valid != true)
             {
-                MessageBox.Show(this, "열 수 없는 주소예요. 경로나 주소를 다시 확인해 주세요.", Text,
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this,
+                    valid is null
+                        ? "이 경로가 응답하지 않아요. 네트워크 드라이브 연결을 확인해 주세요."
+                        : "열 수 없는 주소예요. 경로나 주소를 다시 확인해 주세요.",
+                    Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 DialogResult = DialogResult.None;
             }
         };
@@ -106,7 +134,8 @@ public sealed class SourceInputForm : Form
         Controls.AddRange(new Control[] { title, _input, examples, syncedLabel, synced, ok, cancel });
     }
 
-    private static bool IsValid(string value)
+    /// <summary>true = 열 수 있음, false = 잘못된 주소, null = 경로가 응답 없음.</summary>
+    private static bool? IsValid(string value)
     {
         if (value.Length == 0)
         {
@@ -120,6 +149,6 @@ public sealed class SourceInputForm : Form
 
         return RemoteSources.IsRemote(value)
             ? RemoteSources.FindProvider(value) is not null
-            : Directory.Exists(value);
+            : PathProbe.DirectoryExists(value);
     }
 }
