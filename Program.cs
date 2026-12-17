@@ -8,8 +8,15 @@ namespace Accio
 {
     internal static class Program
     {
+        // NOTE: Main is intentionally synchronous (not `async Task Main`).
+        // Mixing an async entry point with [STAThread] is unreliable on .NET --
+        // the apartment state set for the synthesized wrapper can be lost before
+        // WinForms creates its first window handle, which is what produced:
+        //   "DragDrop을 등록하지 못했습니다. ... 현재 스레드를 STA ... 설정해야 합니다."
+        // Keeping Main synchronous and only awaiting internally (via GetAwaiter().GetResult())
+        // guarantees the thread that runs Main stays STA for the whole process lifetime.
         [STAThread]
-        private static async Task Main(string[] args)
+        private static void Main(string[] args)
         {
             bool isMcpMode = args != null && Array.Exists(args, a => string.Equals(a, "--mcp", StringComparison.OrdinalIgnoreCase));
 
@@ -23,7 +30,7 @@ namespace Accio
             {
                 Console.Error.WriteLine("[Accio] Starting in MCP stdio server mode (--mcp).");
                 var runner = new McpServerRunner(treeService, actionService);
-                await runner.RunAsync();
+                runner.RunAsync().GetAwaiter().GetResult();
                 return;
             }
 
