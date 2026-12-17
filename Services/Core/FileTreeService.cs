@@ -36,6 +36,11 @@ public class FileTreeService : IQueryTreeService, IDisposable
 
     public QueryNode LoadTree(string rootPath)
     {
+        if (RepositorySource.IsRemote(rootPath))
+        {
+            return LoadRemoteTree(rootPath);
+        }
+
         rootPath = Path.GetFullPath(rootPath);
         EnsureWatcher(rootPath);
 
@@ -138,6 +143,111 @@ public class FileTreeService : IQueryTreeService, IDisposable
 
         var parentRelPath = parent.RelativePath;
         parent.Children = SortByCustomOrder(entries, parentRelPath, state);
+    }
+
+    /// <summary>
+    /// 원격 Git 저장소(GitHub/GitLab) 주소의 폴더 구조를 clone 없이 API로 읽어 트리를 만든다.
+    /// 노드의 FullPath는 해당 파일/폴더의 웹 주소이며, 내용은 <see cref="QueryContent"/>가 필요할 때 받아온다.
+    /// </summary>
+    private QueryNode LoadRemoteTree(string rootUrl)
+    {
+        var source = RepositorySource.TryParse(rootUrl)
+                     ?? throw new InvalidOperationException($"저장소 주소를 해석할 수 없습니다: {rootUrl}");
+
+        // 원격 주소에는 파일 감시가 없다 (🔄 버튼으로 다시 읽음).
+        _watcher?.Dispose();
+        _watcher = null;
+        _watchedRootPath = null;
+
+        var (branch, entries) = RemoteRepositoryClient.ListTree(source);
+        var prefix = string.IsNullOrEmpty(source.SubPath) ? string.Empty : source.SubPath + "/";
+        if (prefix.Length > 0 && !entries.Any(e => e.IsDirectory && e.Path == source.SubPath))
+        {
+            throw new InvalidOperationException($"저장소({branch} 브랜치)에 '{source.SubPath}' 폴더가 없습니다.");
+        }
+
+        var state = _stateManager.LoadState();
+        var rootNode = new QueryNode
+        {
+            Name = source.SubPath?.Split('/').Last() ?? source.RepositoryName,
+            RelativePath = string.Empty,
+            FullPath = rootUrl,
+            IsDirectory = true,
+        };
+
+        var nodes = new Dictionary<string, QueryNode>(StringComparer.Ordinal) { [string.Empty] = rootNode };
+
+        QueryNode? EnsureNode(string relPath, bool isDirectory)
+        {
+            if (nodes.TryGetValue(relPath, out var existing))
+            {
+                return existing;
+            }
+
+            var slash = relPath.LastIndexOf('/');
+            var parentRel = slash < 0 ? string.Empty : relPath[..slash];
+            var name = slash < 0 ? relPath : relPath[(slash + 1)..];
+
+            if (isDirectory && IsHiddenFolderName(name))
+            {
+                return null;
+            }
+            if (state.HiddenPaths.Contains(relPath))
+            {
+                return null;
+            }
+
+            var parent = EnsureNode(parentRel, isDirectory: true);
+            if (parent is null)
+            {
+                return null; // 숨긴 폴더 아래 항목
+            }
+
+            var node = new QueryNode
+            {
+                Name = name,
+                RelativePath = relPath,
+                FullPath = source.BuildWebUrl(branch, prefix + relPath),
+                IsDirectory = isDirectory,
+            };
+            parent.Children.Add(node);
+            nodes[relPath] = node;
+            return node;
+        }
+
+        foreach (var entry in entries)
+        {
+            if (prefix.Length > 0 && !entry.Path.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var relPath = entry.Path[prefix.Length..];
+            if (relPath.Length == 0)
+            {
+                continue;
+            }
+
+            if (!entry.IsDirectory
+                && !AllowedExtensions.Contains(Path.GetExtension(relPath), StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            EnsureNode(relPath, entry.IsDirectory);
+        }
+
+        SortRecursively(rootNode, state);
+        return rootNode;
+    }
+
+    private static void SortRecursively(QueryNode node, AppState state)
+    {
+        node.Children = SortByCustomOrder(node.Children, node.RelativePath, state);
+        foreach (var child in node.Children.Where(c => c.IsDirectory))
+        {
+            SortRecursively(child, state);
+        }
     }
 
     private static List<QueryNode> SortByCustomOrder(List<QueryNode> entries, string parentRelPath, AppState state)

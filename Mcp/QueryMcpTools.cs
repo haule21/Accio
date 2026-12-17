@@ -50,10 +50,27 @@ namespace Accio.Mcp
             if (relativePaths == null) throw new ArgumentNullException(nameof(relativePaths));
             var rootPath = ResolveRootPath();
 
-            var fullPaths = relativePaths
-                .Where(p => !string.IsNullOrWhiteSpace(p))
-                .Select(p => Path.GetFullPath(Path.Combine(rootPath, p)))
-                .ToList();
+            List<string> fullPaths;
+            if (QueryContent.IsRemote(rootPath))
+            {
+                // 원격 저장소: 트리에서 상대 경로에 해당하는 파일 주소를 찾는다.
+                var byRelPath = new Dictionary<string, string>(StringComparer.Ordinal);
+                CollectFiles(_treeService.LoadTree(rootPath), byRelPath);
+                fullPaths = relativePaths
+                    .Where(p => !string.IsNullOrWhiteSpace(p))
+                    .Select(p => p.Replace('\\', '/').Trim('/'))
+                    .Select(p => byRelPath.TryGetValue(p, out var url)
+                        ? url
+                        : throw new ArgumentException($"Path not found in remote repository: {p}", nameof(relativePaths)))
+                    .ToList();
+            }
+            else
+            {
+                fullPaths = relativePaths
+                    .Where(p => !string.IsNullOrWhiteSpace(p))
+                    .Select(p => Path.GetFullPath(Path.Combine(rootPath, p)))
+                    .ToList();
+            }
 
             if (fullPaths.Count == 0)
             {
@@ -104,9 +121,9 @@ namespace Accio.Mcp
             bool contentMatch = false;
             try
             {
-                if (!nameMatch && File.Exists(node.FullPath))
+                if (!nameMatch && (QueryContent.IsRemote(node.FullPath) || File.Exists(node.FullPath)))
                 {
-                    var text = File.ReadAllText(node.FullPath);
+                    var text = System.Text.Encoding.UTF8.GetString(QueryContent.ReadAllBytes(node.FullPath));
                     contentMatch = text.Contains(keyword, StringComparison.OrdinalIgnoreCase);
                 }
             }
@@ -124,6 +141,19 @@ namespace Accio.Mcp
                     ["matchType"] = nameMatch ? "name" : "content"
                 };
                 results.Add(entry);
+            }
+        }
+
+        private static void CollectFiles(QueryNode node, Dictionary<string, string> byRelPath)
+        {
+            if (!node.IsDirectory)
+            {
+                byRelPath[node.RelativePath] = node.FullPath;
+                return;
+            }
+            foreach (var child in node.Children)
+            {
+                CollectFiles(child, byRelPath);
             }
         }
 

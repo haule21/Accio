@@ -1,6 +1,4 @@
-using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Threading.Tasks;
 
 namespace Accio.Services.OsGit;
@@ -46,36 +44,4 @@ public class QueryActionService : IQueryActionService
 
     public async Task<(bool Success, string Message)> SyncGitAsync(string rootPath, bool push = false)
         => await _gitCliService.SyncAsync(rootPath, push);
-
-    /// <summary>clone된 저장소들이 놓이는 폴더.</summary>
-    public static string RepositoriesDirectory { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Accio", "repos");
-
-    public async Task<(bool Success, string Message, string? RootPath)> ConnectRepositoryAsync(string repositoryUrl)
-    {
-        var source = RepositorySource.TryParse(repositoryUrl);
-        if (source is null)
-        {
-            return (false, "저장소 주소를 해석할 수 없습니다. (예: https://github.com/owner/repo)", null);
-        }
-
-        var localDir = Path.Combine(RepositoriesDirectory, source.LocalName);
-        var (success, message) = await _gitCliService.CloneOrUpdateAsync(source.CloneUrl, source.Branch, localDir);
-        if (!success)
-        {
-            return (false, message, null);
-        }
-
-        var root = localDir;
-        if (!string.IsNullOrEmpty(source.SubPath))
-        {
-            root = Path.GetFullPath(Path.Combine(localDir, source.SubPath.Replace('/', Path.DirectorySeparatorChar)));
-            if (!root.StartsWith(localDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(root))
-            {
-                return (false, $"저장소에 '{source.SubPath}' 폴더가 없습니다.", null);
-            }
-        }
-
-        return (true, message, root);
-    }
 }

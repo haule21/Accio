@@ -55,7 +55,7 @@ public sealed class QueryTreeView : TreeView
     /// </summary>
     public event Action? ChangeFolderRequested;
 
-    /// <summary>빈 공간 우클릭 메뉴에서 "Git 저장소 주소로 연결..."을 눌렀을 때 발생.</summary>
+    /// <summary>빈 공간 우클릭 메뉴에서 "경로 또는 Git 주소 입력..."을 눌렀을 때 발생.</summary>
     public event Action? ConnectRepositoryRequested;
 
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
@@ -93,13 +93,23 @@ public sealed class QueryTreeView : TreeView
             }
 
             _hideMenuItem.Enabled = _selectedNodes.Count >= 1;
+
+            // 원격 Git 주소에서 읽어온 항목은 읽기 전용 (수정/되돌리기 불가).
+            if (QueryContent.IsRemote(_rootPath))
+            {
+                _quickEditMenuItem.Enabled = false;
+                _revertMenuItem.Enabled = false;
+            }
         };
 
         // 빈 공간(항목이 없는 영역) 우클릭 메뉴: 탐색기로 열기 / 다른 폴더 선택.
         _emptyAreaMenu = new ContextMenuStrip();
-        _emptyAreaMenu.Items.Add("탐색기에서 열기", null, (_, _) => OpenRootInExplorer());
+        var openRootItem = new ToolStripMenuItem("탐색기에서 열기", null, (_, _) => OpenRootInExplorer());
+        _emptyAreaMenu.Items.Add(openRootItem);
         _emptyAreaMenu.Items.Add("다른 폴더 선택...", null, (_, _) => ChangeFolderRequested?.Invoke());
-        _emptyAreaMenu.Items.Add("Git 저장소 주소로 연결...", null, (_, _) => ConnectRepositoryRequested?.Invoke());
+        _emptyAreaMenu.Items.Add("경로 또는 Git 주소 입력...", null, (_, _) => ConnectRepositoryRequested?.Invoke());
+        _emptyAreaMenu.Opening += (_, _) =>
+            openRootItem.Text = QueryContent.IsRemote(_rootPath) ? "브라우저에서 열기" : "탐색기에서 열기";
 
         // 기본 ContextMenuStrip은 지정하지 않고, MouseUp에서 클릭 위치에 따라 두 메뉴 중 하나를 직접 띄운다.
 
@@ -229,6 +239,19 @@ public sealed class QueryTreeView : TreeView
 
     private void OpenRootInExplorer()
     {
+        if (QueryContent.IsRemote(_rootPath))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(_rootPath) { UseShellExecute = true });
+            }
+            catch
+            {
+                StatusMessage?.Invoke("브라우저를 여는 데 실패했습니다");
+            }
+            return;
+        }
+
         if (string.IsNullOrEmpty(_rootPath) || !Directory.Exists(_rootPath))
         {
             StatusMessage?.Invoke("폴더가 아직 선택되지 않았습니다");
@@ -301,7 +324,17 @@ public sealed class QueryTreeView : TreeView
             return;
         }
 
-        var combined = _actionService.BuildCombinedQuery(fullPaths, _rootPath);
+        string combined;
+        try
+        {
+            combined = _actionService.BuildCombinedQuery(fullPaths, _rootPath);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            StatusMessage?.Invoke("⚠ 읽기 실패: " + ex.Message);
+            return;
+        }
+
         _actionService.CopyToClipboard(combined);
         StatusMessage?.Invoke(fullPaths.Count == 1 ? "✅ 클립보드에 복사됨" : $"✅ {fullPaths.Count}개 항목이 클립보드에 복사됨");
     }

@@ -8,9 +8,6 @@ public class AppState
 {
     public string? LastRootPath { get; set; }
 
-    /// <summary>마지막으로 연결한 Git 저장소 주소 (주소 입력창 기본값).</summary>
-    public string? LastRepositoryUrl { get; set; }
-
     public bool IsPinned { get; set; }
 
     public WindowBounds? WindowBounds { get; set; }
